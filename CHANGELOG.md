@@ -3,6 +3,12 @@
 All notable changes to BallotWatch will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to a 4-digit version (`MAJOR.MINOR.PATCH.MICRO`) scheme.
 
+## [0.15.1.0] - 2026-11-30
+
+### Added
+
+- The homepage's latest recorded vote names the members who voted against their party, each linked to their member page.
+
 ## [0.15.0.1] - 2026-11-25
 
 ### Changed

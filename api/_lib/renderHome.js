@@ -8,6 +8,7 @@
 import { chrome, escapeHtml, injectIntoShell, fmtDate, clampText, ordinal } from './renderPage.js'
 import { rollCallPath } from './rollCallResult.js'
 import { memberPath } from '../../shared/memberSlug.js'
+import { breakSeat, PARTY_BREAKS_SHOWN } from '../../shared/partyBreaks.js'
 import { SITE_ORIGIN as SITE } from './site.js'
 import { staticPageTitle } from './staticPages.js'
 import { staticContent } from './staticContent.js'
@@ -46,19 +47,32 @@ function sponsorHtml(v) {
   return `<p class="home-vote-sponsor">Sponsor: <a href="${escapeHtml(memberPath(sp.id, sp.name))}">${escapeHtml(sp.name)}</a></p>`
 }
 
+// Members who voted against their party on this vote (shared/partyBreaks.js),
+// each linked to their member page. Left out when nobody did or the read failed.
+function partyBreaksHtml(v) {
+  const list = v.partyBreaks
+  if (!list?.length) return ''
+  const shown = list.slice(0, PARTY_BREAKS_SHOWN)
+    .map((m) => `<a href="${escapeHtml(memberPath(m.id, m.name))}">${escapeHtml(m.name)}</a> (${escapeHtml(breakSeat(m))})`)
+    .join(', ')
+  const more = list.length > PARTY_BREAKS_SHOWN ? `, and ${list.length - PARTY_BREAKS_SHOWN} more` : ''
+  return `<p class="home-vote-breaks">Voted against their party: ${shown}${more}</p>`
+}
+
 function latestVoteHtml(v) {
   const path = rollCallPath(v.id)
   const bill = v.bill
     ? ` on ${v.bill.path ? `<a href="${escapeHtml(v.bill.path)}">${escapeHtml(v.bill.label)}</a>` : escapeHtml(v.bill.label)}`
     : ''
   const standfirst = v.bill?.title || (v.description && v.description !== v.question ? v.description : '')
+  const breaks = partyBreaksHtml(v)
   return `<section class="home-latest" aria-labelledby="home-latest-h">
       <h2 id="home-latest-h">The Latest Recorded Vote</h2>
       <p class="home-vote-meta">${escapeHtml(v.chamber)} roll call ${v.roll} · ${escapeHtml(ordinal(v.congress))} Congress${v.voted_at ? ` · ${escapeHtml(fmtDate(v.voted_at))}` : ''}</p>
       <p class="home-vote-question"><a href="${path}">${escapeHtml(voteHeading(v))}</a>${bill}</p>
       ${standfirst ? `<p class="home-vote-standfirst">${escapeHtml(clampText(standfirst, 220))}</p>` : ''}
       ${sponsorHtml(v)}
-      <p class="home-vote-tally">${escapeHtml(voteSummary(v))}</p>
+      <p class="home-vote-tally">${escapeHtml(voteSummary(v))}</p>${breaks ? `\n      ${breaks}` : ''}
       <p><a href="${path}">How each member voted</a> · <a href="${path}#tell-your-rep">Write to your rep about this vote</a></p>
     </section>`
 }
