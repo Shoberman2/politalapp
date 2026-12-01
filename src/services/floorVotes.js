@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { partyBreaks } from '../../shared/partyBreaks.js'
 
 // Reads the most recent recorded floor votes straight from the database for the
 // front page. Deliberately conservative: it only surfaces fields we can stand
@@ -270,4 +271,22 @@ export function inboxFields(vote) {
   const re = vote.bill?.display || [vote.chamber, rollLabel].filter(Boolean).join(' ') || null
   const tally = vote.yea != null && vote.nay != null ? `${vote.yea}–${vote.nay}` : null
   return { re, vote: [tally, vote.result].filter(Boolean).join(' · ') || null }
+}
+
+// Members who voted against their party on one roll call (shared rule in
+// shared/partyBreaks.js), for the landing page. Resolves to null on any
+// failure so the caller leaves the line out; never rejects.
+export async function getPartyBreaks(rollCallId) {
+  if (!rollCallId) return null
+  try {
+    const { data, error } = await supabase
+      .from('votes')
+      .select('position, politicians:politician_id ( id, name, party, state )')
+      .eq('roll_call_id', rollCallId)
+      .limit(600)
+    if (error) return null
+    return partyBreaks((data || []).map((v) => ({ position: v.position, member: v.politicians })))
+  } catch {
+    return null
+  }
 }

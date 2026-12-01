@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { getDistrictFromAddress, US_STATES } from '../services/district'
 import { getFeaturedMembers, getTrendingBills } from '../services/congress'
-import { getRecentFloorVotes, pickHeadlineVote, rollCallHref, hasSomethingToShow } from '../services/floorVotes'
+import { getRecentFloorVotes, pickHeadlineVote, rollCallHref, hasSomethingToShow, getPartyBreaks } from '../services/floorVotes'
 import { getMemberRecord } from '../services/memberRecord'
 import { saveUserAddress } from '../services/userService'
 import { findMembersForDistrict } from '../services/myMembers'
@@ -18,6 +18,8 @@ import { CIVICS_PRIMER } from '../data/civicsPrimer'
 import { HOME_TITLE, HOME_DESCRIPTION, HOME_H1, HOME_FEATURES, homeJsonLdGraph } from '../data/homeSeo'
 import { isAtLargeState } from '../../shared/atLargeStates.js'
 import { recordPath } from '../../shared/memberRecord.js'
+import { memberPath } from '../../shared/memberSlug.js'
+import { breakSeat, PARTY_BREAKS_SHOWN } from '../../shared/partyBreaks.js'
 import '../styles/Landing.css'
 
 const BILL_TYPE_LABELS = {
@@ -227,6 +229,22 @@ function Landing() {
     })()
     return () => { cancelled = true }
   }, [])
+
+  // The latest recorded vote with a sane tally (the server homepage's headline
+  // vote too) and the members who voted against their party on it. Real rows
+  // only; the line is left out when nobody did or the read failed.
+  const latestVote = floorVotes.find((v) => v.yea != null && v.nay != null && rollCallHref(v.id)) || null
+  const latestVoteId = latestVote?.id || null
+  const [partyBreaks, setPartyBreaks] = useState(null)
+  useEffect(() => {
+    if (!latestVoteId) return undefined
+    let cancelled = false
+    getPartyBreaks(latestVoteId).then((list) => {
+      if (!cancelled) setPartyBreaks(list?.length ? { id: latestVoteId, list } : null)
+    })
+    return () => { cancelled = true }
+  }, [latestVoteId])
+  const shownBreaks = partyBreaks && partyBreaks.id === latestVoteId ? partyBreaks.list : null
 
   const handleLookup = async (e, place) => {
     e.preventDefault()
@@ -685,6 +703,20 @@ function Landing() {
         <div className="week-inner">
           <h2 id="week-title">This Week On The Floor</h2>
           <ThisWeekOnFloor limit={4} showHeader={false} />
+          {shownBreaks && (
+            <p className="week-breaks">
+              On the latest vote,{' '}
+              <Link to={rollCallHref(latestVote.id)}>{latestVote.chamber} roll call {latestVote.number}</Link>,
+              voted against their party:{' '}
+              {shownBreaks.slice(0, PARTY_BREAKS_SHOWN).map((m, i) => (
+                <span key={m.id}>
+                  {i > 0 ? ', ' : ''}
+                  <Link to={memberPath(m.id, m.name)}>{m.name}</Link> ({breakSeat(m)})
+                </span>
+              ))}
+              {shownBreaks.length > PARTY_BREAKS_SHOWN ? `, and ${shownBreaks.length - PARTY_BREAKS_SHOWN} more` : ''}
+            </p>
+          )}
           <Link className="btn-text week-link" to="/this-week">See the full week</Link>
         </div>
       </section>

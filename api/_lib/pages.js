@@ -10,6 +10,7 @@ import { getDataUpdatedAt } from './etlMeta.js'
 import { MAX_ROLL_CALL_ROWS, EXPLANATION_MODEL, EXPLANATION_PROMPT_VERSION, congressGovMemberUrl, bioguideUrl } from './site.js'
 import { shapeMemberRecord, houseDistrict, RECORD_VOTE_LIMIT } from '../../shared/memberRecord.js'
 import { shapeMembers, groupMembers } from '../../shared/membersIndex.js'
+import { partyBreaks } from '../../shared/partyBreaks.js'
 
 // Bill titles are sometimes stubs ("HR 4795"); treat those as unknown.
 function realTitle(title) {
@@ -399,7 +400,21 @@ export async function getHomeVotes() {
       resultKind: resultKind(result),
     }
   })
-  return { latest: shaped.find((r) => r.tally) || null, recent: shaped.slice(0, HOME_RECENT) }
+  const latest = shaped.find((r) => r.tally) || null
+  if (latest) latest.partyBreaks = await latestPartyBreaks(latest.id)
+  return { latest, recent: shaped.slice(0, HOME_RECENT) }
+}
+
+// The members who voted against their party on the headline vote. Optional:
+// a failed read gives null and the homepage leaves the line out, rather than
+// dropping the whole vote over it.
+async function latestPartyBreaks(rollCallId) {
+  const { data, error } = await supabaseAdmin.from('votes')
+    .select('position, politicians:politician_id ( id, name, party, state )')
+    .eq('roll_call_id', rollCallId)
+    .limit(MAX_ROLL_CALL_ROWS)
+  if (error) return null
+  return partyBreaks((data || []).map((v) => ({ position: v.position, member: v.politicians })))
 }
 
 // Public members index (/members): the same set the members sitemap lists,
