@@ -156,12 +156,12 @@ struct BillDetailScreen: View {
             let chamberVotes = model.tallies.filter { $0.chamber == chamber }
             if let tally = chamberVotes.first(where: \.isPassage) ?? chamberVotes.first {
                 VStack(alignment: .leading, spacing: 16) {
-                    heading("How the \(chamber.label) Voted")
+                    heading("How The \(chamber.label) Voted")
                     NavigationLink {
                         RollCallMembersScreen(rollCallID: tally.id, question: tally.question)
                     } label: {
                         VStack(alignment: .leading, spacing: 20) {
-                            if !tally.isPassage { Text(tally.voteLabel).plainType(.secondary) }
+                            if !tally.isPassage, let question = tally.voteQuestion { Text(question).plainType(.secondary) }
                             VoteBar(yes: tally.yea, no: tally.nay, result: tally.result, date: BillsFormat.date(tally.date))
                             PartySplit(counts: tally.parties)
                         }.contentShape(Rectangle())

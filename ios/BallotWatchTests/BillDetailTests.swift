@@ -418,6 +418,33 @@ final class BillDetailPresentationTests: XCTestCase {
         XCTAssertEqual(BillPage.readableName("Rep. Bishop, Sanford D., Jr. [D-GA-2]"), "Sanford D. Bishop Jr.")
     }
 
+    func testBillTextVersionNamesAndSourceDates() throws {
+        for (label, wording) in [
+            ("Enrolled Bill", "the final text passed by Congress"),
+            ("Public Law", "the text signed into law"),
+            ("Introduced in House", "the text as introduced"),
+            ("Introduced in Senate", "the text as introduced"),
+            ("Engrossed in House", "the text passed by the House"),
+            ("Engrossed in Senate", "the text passed by the Senate"),
+            ("Reported in House", "the text reported by committee"),
+            ("Reported in Senate", "the text reported by committee"),
+            ("Referred in Senate", "Referred in Senate")
+        ] {
+            let json = #"{"summary":"Example","source":{"kind":"bill-text","label":"\#(label)","date":"2025-01-30"}}"#
+            let explanation = try JSONDecoder().decode(PlainEnglishExplanation.self, from: Data(json.utf8))
+            XCTAssertEqual(explanation.billSourceDescription, "\(wording), Jan 30, 2025", label)
+        }
+    }
+
+    func testSecondaryVoteRowsWithAndWithoutAQuestion() {
+        for question in ["On the Cloture Motion", nil] {
+            let tally = BillDetailModel.Tally(id: "senate-119-1-5", chamber: .senate, date: "2025-01-17",
+                                              question: question, result: "Cloture invoked", parties: [], yea: 61, nay: 35)
+            let outcome = "Cloture invoked 61 to 35 · Jan 17"
+            XCTAssertEqual(tally.linkLabel, question.map { "\($0) · \(outcome)" } ?? outcome)
+        }
+    }
+
     func testExplanationResponseMapping() {
         typealias Result = BallotWatchAPI.PlainEnglishResult
         func decode(_ json: String) -> Result { Result(data: Data(json.utf8)) }

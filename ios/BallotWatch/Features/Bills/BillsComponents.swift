@@ -321,14 +321,24 @@ extension BillPage {
 extension PlainEnglishExplanation {
     var billSourceDescription: String {
         let description: String
+        let label = source?.label?.trimmed ?? ""
         switch source?.kind {
+        case "bill-text", "bill-text-partial":
+            let version: String
+            switch label.lowercased() {
+            case "enrolled bill": version = "the final text passed by Congress"
+            case "public law": version = "the text signed into law"
+            case "introduced in house", "introduced in senate": version = "the text as introduced"
+            case "engrossed in house": version = "the text passed by the House"
+            case "engrossed in senate": version = "the text passed by the Senate"
+            case let name where name.hasPrefix("reported in "): version = "the text reported by committee"
+            default: version = label.isEmpty ? "the bill’s official text" : label
+            }
+            description = source?.kind == "bill-text-partial" ? "the outline and opening of \(version)" : version
         case "crs-summary": description = "the official Congressional Research Service summary"
-        case "bill-text-partial": description = "the outline and opening of the bill’s official text"
-        case "bill-text": description = "the bill’s official text"
         default: description = "official records"
         }
-        let details = [source?.label, BillsFormat.date(source?.date)].compactMap { $0 }.filter { !$0.isEmpty }
-        return details.isEmpty ? description : "\(description) (\(details.joined(separator: ", ")))"
+        return [description, BillsFormat.date(source?.date)].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
 
@@ -338,14 +348,13 @@ extension BillDetailModel.Tally {
         return text.contains("on passage") || text.contains("suspend the rules and pass")
     }
 
-    var rollLabel: String {
-        RollCallMeta(id: id).map { "Roll call \($0.number)" } ?? "Roll call"
+    var voteQuestion: String? {
+        guard let question = question?.trimmed, !question.isEmpty else { return nil }
+        return question
     }
 
-    var linkLabel: String { voteLabel == rollLabel ? rollLabel : "\(voteLabel) · \(rollLabel)" }
-
-    var voteLabel: String {
-        guard let text = question?.trimmed, !text.isEmpty else { return rollLabel }
-        return text
+    var linkLabel: String {
+        let day = DateParsing.date(from: date)?.formatted(Date.FormatStyle(timeZone: .gmt).month(.abbreviated).day())
+        return [voteQuestion, "\(result) \(yea) to \(nay)", day].compactMap { $0 }.joined(separator: " · ")
     }
 }
