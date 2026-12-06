@@ -39,21 +39,105 @@ struct ProfileVote: Identifiable {
     func gist(cached: [String: String]) -> String? {
         billID.flatMap { cached[$0] } ?? motionExplanation
     }
-    var result: String? {
-        guard let stats,
-              FloorVotes.isSane(yea: stats.totalYea, nay: stats.totalNay, chamber: call?.meta?.chamber),
-              let outcome = FloorVotes.deriveResult(question: call?.question, yea: stats.totalYea, nay: stats.totalNay,
-                                                    chamber: call?.meta?.chamber, description: call?.description)
-        else { return nil }
-        return "\(outcome) \(stats.totalYea) to \(stats.totalNay)."
-    }
-    var outcomeSentence: String? {
-        guard let result else { return nil }
-        if billID != nil, call?.question?.localizedCaseInsensitiveContains("passage") == true,
-           result.hasPrefix("Passed ") || result.hasPrefix("Failed ") {
-            return "The bill " + result.prefix(1).lowercased() + result.dropFirst()
+    private enum Question {
+        case passage(String), vetoOverride, procedure(String), unknown
+
+        init(_ raw: String?, billID: String?) {
+            let q = (raw ?? "").trimmed.lowercased()
+            let text = q.hasPrefix("on ") ? String(q.dropFirst(3)) : q
+            let subject = text.hasPrefix("the ") ? String(text.dropFirst(4)) : text
+            let key = billID.flatMap(BillKey.init(id:))
+            let measure: String
+            switch key?.type {
+            case "hr", "s": measure = "bill"
+            case "hres", "sres", "hjres", "sjres", "hconres", "sconres": measure = "resolution"
+            default: measure = subject.hasPrefix("passage of the bill") ? "bill" : "measure"
+            }
+            let overrideForms = ["passage", "shall the bill pass", "veto override", "overriding", "motion to override", "override"]
+            let concernsVeto = q.contains("veto") || (q.contains("objections of the president") && q.contains("notwithstanding"))
+            if concernsVeto && overrideForms.contains(where: subject.hasPrefix) {
+                self = .vetoOverride
+            } else if subject.hasPrefix("passage") || subject.hasPrefix("motion to suspend the rules and pass") ||
+                        subject.hasPrefix("conference report") || subject.hasPrefix("agreeing to the conference report") {
+                self = .passage(measure)
+            } else if subject.hasPrefix("agreeing to the resolution") || ["resolution", "joint resolution", "concurrent resolution"].contains(subject) ||
+                        subject.hasPrefix("motion to suspend the rules and agree") && !q.contains("amendment") {
+                self = .passage("resolution")
+            } else if subject.hasPrefix("motion to "), !subject.hasPrefix("motion to invoke cloture") {
+                // The outer motion is the question, even when it mentions an amendment or another motion.
+                let label = subject.replacingOccurrences(of: "suspend the rules and ", with: "")
+                    .replacingOccurrences(of: "senate", with: "Senate").replacingOccurrences(of: "house", with: "House")
+                self = .procedure(label)
+            } else if subject.contains("ratification") || subject.hasPrefix("treaty") {
+                self = .procedure("treaty")
+            } else if let term = Glossary.termForQuestion(q).flatMap(Glossary.entry)?.term {
+                self = .procedure(term.lowercased())
+            } else if subject == "ordering the previous question" {
+                self = .procedure("motion to end debate")
+            } else if subject == "motion" || subject == "decision of the chair" || subject == "point of order" {
+                self = .procedure(subject)
+            } else if subject.hasPrefix("consideration of ") {
+                self = .procedure(subject.replacingOccurrences(of: "consideration of ", with: "motion to consider "))
+            } else if subject.hasPrefix("retaining ") {
+                self = .procedure(subject.replacingOccurrences(of: "retaining ", with: "motion to retain "))
+            } else {
+                self = .unknown
+            }
         }
-        return result
+    }
+
+    private var question: Question { Question(call?.question, billID: billID) }
+
+    private var tally: (verb: String, counts: String)? {
+        guard let stats,
+              FloorVotes.isSane(yea: stats.totalYea, nay: stats.totalNay, chamber: call?.meta?.chamber) else { return nil }
+        let wording: String?
+        switch question {
+        case .passage: wording = call?.question?.lowercased().contains("suspend the rules") == true ? "suspend the rules" : "passage"
+        case .vetoOverride: wording = "veto override" // Also covers "objections of the President ... notwithstanding".
+        case .procedure(let name) where name.hasPrefix("motion") && call?.question?.lowercased().contains("suspend the rules") != true:
+            wording = name.hasPrefix("motion to waive") ? "motion to waive" : "motion"
+        default: wording = call?.question
+        }
+        guard let outcome = FloorVotes.deriveResult(question: wording, yea: stats.totalYea, nay: stats.totalNay,
+                                                    chamber: call?.meta?.chamber, description: call?.description) else { return nil }
+        let verbs = ["Motion agreed to": "passed", "Motion rejected": "failed", "Cloture invoked": "invoked",
+                     "Cloture rejected": "rejected", "Veto overridden": "overridden", "Veto sustained": "sustained"]
+        return (verbs[outcome] ?? outcome.lowercased(), "\(stats.totalYea) to \(stats.totalNay).")
+    }
+
+    var result: String? {
+        guard let tally else { return nil }
+        let prefix: String
+        switch question {
+        case .passage: prefix = ""
+        case .vetoOverride: prefix = "veto "
+        case .procedure(let subject): prefix = subject + " "
+        case .unknown: prefix = "this vote "
+        }
+        let line = prefix + tally.verb + " " + tally.counts
+        return line.prefix(1).uppercased() + line.dropFirst()
+    }
+
+    func sheetSummary(member: String, party: Party) -> String {
+        let majority = VotingPatterns.partyMajorityDirection(stats: stats, party: party)
+        let comparison = MembersNarration.sentence(name: member, position: vote.position, party: party, majority: majority)
+        guard let tally else { return comparison ?? "" }
+        let conclusion: String
+        switch question {
+        case .passage(let subject): conclusion = "The \(subject) \(tally.verb) \(tally.counts)"
+        case .vetoOverride: conclusion = "The veto was \(tally.verb) \(tally.counts)"
+        case .procedure(let subject) where vote.position == .yea || vote.position == .nay:
+            let direction = vote.position == .yea ? "for" : "against"
+            if subject == "cloture" {
+                return "\(member) voted \(direction) ending debate. Cloture was \(tally.verb) \(tally.counts)"
+            }
+            let object = "the " + subject
+            let passive = ["invoked", "rejected", "confirmed", "ratified", "not ratified"].contains(tally.verb)
+            return "\(member) voted \(direction) \(object). It \(passive ? "was " : "")\(tally.verb) \(tally.counts)"
+        default: conclusion = result ?? ""
+        }
+        return [comparison, conclusion].compactMap { $0 }.joined(separator: " ")
     }
 
     var split: [PartySplit.Count] {
@@ -142,9 +226,7 @@ struct VoteSheet: View {
                     Text("How It Split").plainType(.heading)
                     PartySplit(counts: item.split)
                 }
-                let majority = VotingPatterns.partyMajorityDirection(stats: item.stats, party: party)
-                let line = [MembersNarration.sentence(name: memberName, position: item.vote.position, party: party, majority: majority),
-                            item.outcomeSentence].compactMap { $0 }.joined(separator: " ")
+                let line = item.sheetSummary(member: memberName, party: party)
                 if !line.isEmpty { Text(line).plainType(.body) }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 20) { actions }.fixedSize()
