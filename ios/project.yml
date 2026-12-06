@@ -25,6 +25,7 @@ targets:
         - BallotWatchTests
         - BallotWatchUITests
     sources:
+      # Includes the static Geist faces registered by UIAppFonts in Info.plist.
       - path: BallotWatch
         excludes:
           - "**/.DS_Store"

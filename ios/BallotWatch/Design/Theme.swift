@@ -1,99 +1,93 @@
 import SwiftUI
 
-// Design tokens ported verbatim from DESIGN.md. Every value here has a
-// counterpart in the web app's CSS custom properties — if one changes there,
-// change it here too.
-//
-// The palette is deliberately warm: paper white rather than pure white, warm
-// near-black rather than #000. That warmth is what makes the app read as a
-// printed broadsheet instead of a database UI, so it survives into dark mode
-// as warm near-blacks rather than neutral grays.
-
-enum Palette {
-    // MARK: Light
-    static let bgLight            = Color(hex: 0xFAFAF7)   // warm paper white
-    static let surfaceLight       = Color(hex: 0xFFFFFF)
-    static let surfaceRaisedLight = Color(hex: 0xFFFFFF)
-    static let textLight          = Color(hex: 0x1A1A18)   // near-black, warm
-    static let textSecondaryLight = Color(hex: 0x6B6861)
-    static let textMutedLight     = Color(hex: 0x9C9789)
-    static let accentLight        = Color(hex: 0x1D4ED8)   // civic sapphire
-    static let accentHoverLight   = Color(hex: 0x1E40AF)
-    static let borderLight        = Color(hex: 0xE8E6E1)
-    static let borderLightLight   = Color(hex: 0xF0EEEA)
-
-    // MARK: Dark
-    static let bgDark             = Color(hex: 0x111110)
-    static let surfaceDark        = Color(hex: 0x1C1C1A)
-    static let surfaceRaisedDark  = Color(hex: 0x242422)
-    static let textDark           = Color(hex: 0xE8E6E1)
-    static let textSecondaryDark  = Color(hex: 0x9C9789)
-    static let textMutedDark      = Color(hex: 0x6B6861)
-    static let accentDark         = Color(hex: 0x5B8DEF)
-    static let accentHoverDark    = Color(hex: 0x7BA3F3)
-    static let borderDark         = Color(hex: 0x2A2A27)
-    static let borderLightDark    = Color(hex: 0x242422)
+enum AppAppearance: String, CaseIterable {
+    case light, dark
+    static let key = "appAppearance"
+    var scheme: ColorScheme { self == .dark ? .dark : .light }
 }
 
-/// Colors that resolve per color scheme. Used through `@Environment(\.theme)`
-/// so every view picks up light/dark automatically without a manual check.
 struct Theme {
     var scheme: ColorScheme
 
-    private var dark: Bool { scheme == .dark }
+    private func color(_ light: UInt32, _ dark: UInt32) -> Color {
+        Color(hex: scheme == .dark ? dark : light)
+    }
 
-    var bg: Color            { dark ? Palette.bgDark : Palette.bgLight }
-    var surface: Color       { dark ? Palette.surfaceDark : Palette.surfaceLight }
-    var surfaceRaised: Color { dark ? Palette.surfaceRaisedDark : Palette.surfaceRaisedLight }
-    var text: Color          { dark ? Palette.textDark : Palette.textLight }
-    var textSecondary: Color { dark ? Palette.textSecondaryDark : Palette.textSecondaryLight }
-    var textMuted: Color     { dark ? Palette.textMutedDark : Palette.textMutedLight }
-    var accent: Color        { dark ? Palette.accentDark : Palette.accentLight }
-    var accentHover: Color   { dark ? Palette.accentHoverDark : Palette.accentHoverLight }
-    var border: Color        { dark ? Palette.borderDark : Palette.borderLight }
-    var borderSoft: Color    { dark ? Palette.borderLightDark : Palette.borderLightLight }
+    var bg: Color { color(0xFAFAF7, 0x111110) }
+    var surface: Color { color(0xFFFFFF, 0x1C1C1A) }
+    var dim: Color { color(0xF1F0EB, 0x242422) }
+    var ink: Color { color(0x1A1A18, 0xE8E6E1) }
+    var ink2: Color { color(0x5A574F, 0xB4B2AC) }
+    var ink3: Color { color(0x6D6B63, 0x8C8A84) }
+    var accent: Color { color(0x1D4ED8, 0x5B8DEF) }
+    var ok: Color { color(0x15803D, 0x34C77B) }
+    var bad: Color { color(0xB4372F, 0xEF5B5B) }
+    var dem: Color { color(0x2563EB, 0x60A5FA) }
+    var rep: Color { color(0xDC2626, 0xF87171) }
+    var ind: Color { color(0x5A574F, 0xB4B2AC) }
+    var demSoft: Color { color(0xDCE6FB, 0x2F4259) }
+    var repSoft: Color { color(0xFADEDC, 0x5A3432) }
+    var indSoft: Color { color(0xE4E3DE, 0x474644) }
+    var noFill: Color { color(0xC9C7BF, 0x686761) }
 
-    /// Background for selected/active states — the accent at 8% per DESIGN.md.
-    var accentSubtle: Color { accent.opacity(dark ? 0.12 : 0.08) }
-
-    // Web tokens from src/styles/App.css (:root and [data-theme="dark"]).
-    // The website is the reference: change a value there first, then here.
-    /// `--bg-tint`: the faintly darker paper behind tinted bands.
-    var bgTint: Color { dark ? Color(hex: 0x1A1A18) : Color(hex: 0xF4F2EC) }
-    /// `--fill-soft`: selected toggle and icon-button hover fill.
-    var fillSoft: Color { dark ? Color(hex: 0xE8E6E1).opacity(0.09) : Color(hex: 0x1A1A18).opacity(0.06) }
-    /// `--rule-strong`: the heavy rule under a page head.
-    var ruleStrong: Color { dark ? Color(hex: 0x5C5A54) : Color(hex: 0x1A1A18) }
-    /// `.btn-primary` label: white on light, deep navy on the lighter dark accent.
-    var onAccent: Color { dark ? Color(hex: 0x0B1220) : .white }
-
-    // Semantic (`--success`, `--warning`, `--error`, `--info`).
-    var success: Color { dark ? Color(hex: 0x34C77B) : Color(hex: 0x16A34A) }
-    var warning: Color { dark ? Color(hex: 0xD9962B) : Color(hex: 0xB45309) }
-    var error: Color   { dark ? Color(hex: 0xEF5B5B) : Color(hex: 0xDC2626) }
-    var info: Color    { dark ? Color(hex: 0x3DA8E0) : Color(hex: 0x0284C7) }
-
-    /// Party colors. Secondary by design — these are for small text tags and
-    /// thin indicator bars, never card background washes.
     func party(_ party: Party) -> Color {
         switch party {
-        case .democrat:    return dark ? Color(hex: 0x60A5FA) : Color(hex: 0x2563EB)
-        case .republican:  return dark ? Color(hex: 0xF87171) : Color(hex: 0xDC2626)
-        case .independent: return dark ? Color(hex: 0xA78BFA) : Color(hex: 0x7C3AED)
-        case .unknown:     return textMuted
+        case .democrat: dem
+        case .republican: rep
+        case .independent: ind
+        case .unknown: ink3
         }
     }
 
-    /// Vote positions borrow the semantic ramp: yea reads as success, nay as
-    /// error, and the two non-votes stay deliberately quiet.
     func position(_ position: VotePosition) -> Color {
-        switch position {
-        case .yea:        return success
-        case .nay:        return error
-        case .present:    return warning
-        case .notVoting:  return textMuted
-        }
+        position == .yea ? ink : ink2
     }
+
+    // Compatibility for screens migrating in Phases 1 through 4.
+    var text: Color { ink }
+    var textSecondary: Color { ink2 }
+    var textMuted: Color { ink3 }
+    var surfaceRaised: Color { surface }
+    var accentHover: Color { accent }
+    var border: Color { dim }
+    var borderSoft: Color { dim }
+    var bgTint: Color { dim }
+    var fillSoft: Color { dim }
+    var ruleStrong: Color { ink2 }
+    var onAccent: Color { scheme == .dark ? bg : surface }
+    var accentSubtle: Color { accent.opacity(0.08) }
+    // Legacy screens use success and error for both results and individual votes.
+    // Only StatusWord can distinguish the result, so keep these aliases neutral.
+    var success: Color { ink }
+    var error: Color { ink2 }
+    var warning: Color { ink2 }
+    var info: Color { accent }
+}
+
+/// Source compatibility for callers that explicitly request a fixed scheme.
+enum Palette {
+    private static let light = Theme(scheme: .light)
+    private static let dark = Theme(scheme: .dark)
+    static let bgLight = light.bg
+    static let surfaceLight = light.surface
+    static let surfaceRaisedLight = light.surfaceRaised
+    static let textLight = light.ink
+    static let textSecondaryLight = light.ink2
+    static let textMutedLight = light.ink3
+    static let accentLight = light.accent
+    static let accentHoverLight = light.accentHover
+    static let borderLight = light.border
+    static let borderLightLight = light.borderSoft
+    static let bgDark = dark.bg
+    static let surfaceDark = dark.surface
+    static let surfaceRaisedDark = dark.surfaceRaised
+    static let textDark = dark.ink
+    static let textSecondaryDark = dark.ink2
+    static let textMutedDark = dark.ink3
+    static let accentDark = dark.accent
+    static let accentHoverDark = dark.accentHover
+    static let borderDark = dark.border
+    static let borderLightDark = dark.borderSoft
 }
 
 private struct ThemeKey: EnvironmentKey {
@@ -122,7 +116,7 @@ extension View {
 
 // MARK: - Spacing
 
-/// 8px base unit, comfortable density (DESIGN.md § Spacing).
+/// Four-point grid. Use lg at the screen edges and xl between sections.
 enum Space {
     static let xxs: CGFloat = 4
     static let xs:  CGFloat = 8
@@ -140,12 +134,13 @@ enum Space {
 /// the signal that something is pressable (DESIGN.md § Layout).
 enum Radius {
     // Web: --r-btn, --r-toggle, --r-icon, --r-sm, --r-md, --r-lg.
-    static let button: CGFloat = 12
-    static let toggle: CGFloat = 8
+    static let sheet: CGFloat = 24
+    static let button: CGFloat = 9999
+    static let toggle: CGFloat = 12
     static let icon: CGFloat = 10
     static let sm: CGFloat = 3      // tags, chips
-    static let md: CGFloat = 7      // inputs, panels
-    static let lg: CGFloat = 12     // cards, hero panels
+    static let md: CGFloat = 12      // inputs, panels
+    static let lg: CGFloat = 16     // cards, hero panels
     static let full: CGFloat = 9999 // avatars
 }
 
