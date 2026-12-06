@@ -4,6 +4,7 @@ import { handleCors, jsonResponse, errorResponse, nodeHandler } from '../../_lib
 import { logUsage } from '../../_lib/usage.js'
 import { getDataUpdatedAt } from '../../_lib/etlMeta.js'
 import { voteSourceUrl } from '../../_lib/rollCallResult.js'
+import { billsForRollCalls } from '../../_lib/rollCallBills.js'
 
 async function route(req) {
   const cors = handleCors(req)
@@ -50,7 +51,16 @@ async function route(req) {
     total: votes.length,
   }
 
-  const bill = votes[0]?.bills || null
+  // A member's vote row often lacks the bill its roll call names.
+  let bill = votes.find((v) => v.bills)?.bills || null
+  if (!bill) {
+    try {
+      bill = (await billsForRollCalls([rollCallId])).get(rollCallId)?.bill || null
+    } catch {
+      logUsage(auth.key, `/v1/votes/${rollCallId}`, 'GET', 500, Date.now() - start)
+      return errorResponse('Failed to fetch roll call', 500, 'QUERY_ERROR')
+    }
+  }
 
   const formatted = votes.map(v => ({
     position: v.position,

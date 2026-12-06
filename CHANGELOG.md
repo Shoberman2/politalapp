@@ -3,6 +3,13 @@
 All notable changes to BallotWatch will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to a 4-digit version (`MAJOR.MINOR.PATCH.MICRO`) scheme.
 
+## [0.15.1.4] - 2026-12-06
+
+### Fixed
+
+- The public API now names the bill on every vote whose roll call is on one. About a quarter of a member's votes, including all of this week's, came back with an empty bill from `/api/v1/votes`, `/api/v1/votes/{rollCallId}` and `/api/v1/members/{bioguideId}/votes`. The MCP server already had them right.
+- `/api/v1/votes` rows now include `roll_call_id`, as the API reference documents.
+
 ## [0.15.1.3] - 2026-12-06
 
 ### Changed

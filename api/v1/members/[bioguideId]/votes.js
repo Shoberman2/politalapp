@@ -4,6 +4,7 @@ import { handleCors, paginatedResponse, errorResponse, parsePagination, nodeHand
 import { logUsage } from '../../../_lib/usage.js'
 import { getDataUpdatedAt } from '../../../_lib/etlMeta.js'
 import { voteSourceUrl } from '../../../_lib/rollCallResult.js'
+import { billsForRollCalls } from '../../../_lib/rollCallBills.js'
 
 async function route(req) {
   const cors = handleCors(req)
@@ -48,16 +49,28 @@ async function route(req) {
     return errorResponse('Failed to fetch votes', 500, 'QUERY_ERROR')
   }
 
-  const formatted = (votes || []).map(v => ({
-    id: v.id,
-    politician_id: v.politician_id,
-    bill_id: v.bill_id,
-    roll_call_id: v.roll_call_id,
-    position: v.position,
-    voted_at: v.voted_at,
-    source_url: voteSourceUrl(v.roll_call_id, v.source_url),
-    bill: v.bills || null,
-  }))
+  // A member's vote row often lacks the bill its roll call names.
+  let rollCallBills
+  try {
+    rollCallBills = await billsForRollCalls((votes || []).filter(v => !v.bill_id).map(v => v.roll_call_id))
+  } catch {
+    logUsage(auth.key, `/v1/members/${bioguideId}/votes`, 'GET', 500, Date.now() - start)
+    return errorResponse('Failed to fetch votes', 500, 'QUERY_ERROR')
+  }
+
+  const formatted = (votes || []).map(v => {
+    const rc = v.bill_id ? null : rollCallBills.get(v.roll_call_id)
+    return {
+      id: v.id,
+      politician_id: v.politician_id,
+      bill_id: v.bill_id || rc?.bill_id || null,
+      roll_call_id: v.roll_call_id,
+      position: v.position,
+      voted_at: v.voted_at,
+      source_url: voteSourceUrl(v.roll_call_id, v.source_url),
+      bill: v.bills || rc?.bill || null,
+    }
+  })
 
   logUsage(auth.key, `/v1/members/${bioguideId}/votes`, 'GET', 200, Date.now() - start)
 
