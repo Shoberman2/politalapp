@@ -63,14 +63,14 @@ final class BillDetailModelTests: XCTestCase {
             bill: { _ in calls.bill += 1; return db },
             detail: { _ in calls.detail += 1; return try await slow(detail) },
             summaries: { _ in try await slow([]) },
-            actions: { _ in try await slow(actions) },
-            cosponsors: { _ in try await slow([]) },
+            actions: { _ in try await slow(.init(rows: actions)) },
+            cosponsors: { _ in try await slow(.init(rows: [])) },
             committees: { _ in try await slow([]) },
             textVersions: { _ in try await slow([]) },
             rollCalls: { _ in rollCalls },
             routings: { _ in [] },
             rollCallStats: { _ in stats },
-            plainEnglish: { _ in nil }
+            plainEnglish: { _ in .unavailable }
         )
     }
 
@@ -219,12 +219,12 @@ final class BillDetailModelTests: XCTestCase {
         stubs.actions = { _ in
             count.actions += 1
             if count.actions > 1 { throw URLError(.timedOut) }
-            return actions
+            return .init(rows: actions)
         }
         stubs.cosponsors = { _ in
             count.cosponsors += 1
             if count.cosponsors == 1 { try await Task.sleep(for: .seconds(30)) }
-            return []
+            return .init(rows: [])
         }
         let model = BillDetailModel(billID: "119-hr-5", sources: stubs, budget: .milliseconds(50))
 
@@ -257,13 +257,13 @@ final class BillDetailModelTests: XCTestCase {
 
         let first = try XCTUnwrap(model.page)
         XCTAssertTrue(first.summaryPending)
-        XCTAssertEqual(first.explanationParagraphs, ["The official summary is still loading from Congress.gov."])
+        XCTAssertTrue(first.summaryParagraphs.isEmpty)
 
         await visit.value
 
         let full = try XCTUnwrap(model.page)
         XCTAssertFalse(full.summaryPending)
-        XCTAssertEqual(full.explanationParagraphs.first, "Congress.gov has not published an official summary for this bill yet.")
+        XCTAssertTrue(full.summaryParagraphs.isEmpty)
     }
 
     /// Neither source has the bill: the error shows.
@@ -381,5 +381,106 @@ final class CurrentCongressTests: XCTestCase {
         let today = FloorWeb.currentCongress()
         XCTAssertEqual(BillsFormat.congressMax, today)
         XCTAssertEqual(CongressAPI.currentCongress, today)
+    }
+}
+
+final class BillDetailPresentationTests: XCTestCase {
+    private func page(_ status: BillsStatus, id: String = "119-hr-9612") -> BillPage {
+        BillPage(key: BillKey(id: id)!, title: "American Enrichment Deployment Act", status: status,
+                 sponsor: nil, summaryParagraphs: [], summaryPending: false,
+                 actionsPartial: false, cosponsorsPartial: false, actions: [], cosponsors: [], committees: [],
+                 committeeCount: 0, textVersions: [], congressGovURL: nil, isFallback: false)
+    }
+
+    func testStatusLineAndFourStopTrack() {
+        let house = page(.passedHouse, id: "\(FloorWeb.currentCongress())-hr-9612")
+        XCTAssertEqual(house.statusWord, "Passed the House")
+        XCTAssertEqual(house.statusDetail, "Senate is next · H.R. 9612")
+        XCTAssertEqual(house.stops.map(\.label), ["Introduced", "House", "Senate", "President"])
+        XCTAssertEqual(house.stops.map(\.reached), [true, true, false, false])
+        XCTAssertTrue(page(.law).stops.allSatisfy(\.reached))
+        XCTAssertEqual(page(.committee).stops.map(\.reached), [true, false, false, false])
+        XCTAssertEqual(page(.passedOne).statusDetail, "H.R. 9612")
+        XCTAssertEqual(page(.passedSenate, id: "119-s-5").stops.map(\.label), ["Introduced", "Senate", "House", "President"])
+        XCTAssertEqual(page(.introduced, id: "119-sres-984").stops.map(\.label), ["Introduced", "Senate"])
+    }
+
+    func testTimelineDeduplicatesDateAndTextAndRetainsSeparateActions() {
+        let items: [BillsCongressGov.Action] = [
+            .init(actionDate: "2026-11-09", text: "Passed House.", actionCode: "1"),
+            .init(actionDate: "2026-11-09", text: " passed  house. ", actionCode: "2"),
+            .init(actionDate: "2026-11-09", text: "Sent to Senate.", actionCode: "3"),
+            .init(actionDate: "2026-11-08", text: "Passed House.", actionCode: "1"),
+            .init(actionDate: "2026-11-08", text: nil, actionCode: "4")
+        ]
+        XCTAssertEqual(BillPage.timeline(items), [items[0], items[2], items[3]])
+        XCTAssertEqual(BillPage.status(latestAction: "Referred to Senate committee.", stage: "passed_one", actions: items), .passedHouse)
+        XCTAssertEqual(BillPage.readableName("Rep. Bishop, Sanford D., Jr. [D-GA-2]"), "Sanford D. Bishop Jr.")
+    }
+
+    func testBillTextVersionNamesAndSourceDates() throws {
+        for (label, wording) in [
+            ("Enrolled Bill", "the final text passed by Congress"),
+            ("Public Law", "the text signed into law"),
+            ("Introduced in House", "the text as introduced"),
+            ("Introduced in Senate", "the text as introduced"),
+            ("Engrossed in House", "the text passed by the House"),
+            ("Engrossed in Senate", "the text passed by the Senate"),
+            ("Reported in House", "the text reported by committee"),
+            ("Reported in Senate", "the text reported by committee"),
+            ("Referred in Senate", "Referred in Senate")
+        ] {
+            let json = #"{"summary":"Example","source":{"kind":"bill-text","label":"\#(label)","date":"2025-01-30"}}"#
+            let explanation = try JSONDecoder().decode(PlainEnglishExplanation.self, from: Data(json.utf8))
+            XCTAssertEqual(explanation.billSourceDescription, "\(wording), Jan 30, 2025", label)
+        }
+    }
+
+    func testSecondaryVoteRowsWithAndWithoutAQuestion() {
+        for question in ["On the Cloture Motion", nil] {
+            let tally = BillDetailModel.Tally(id: "senate-119-1-5", chamber: .senate, date: "2025-01-17",
+                                              question: question, result: "Cloture invoked", parties: [], yea: 61, nay: 35)
+            let outcome = "Cloture invoked 61 to 35 · Jan 17"
+            XCTAssertEqual(tally.linkLabel, question.map { "\($0) · \(outcome)" } ?? outcome)
+        }
+    }
+
+    func testExplanationResponseMapping() {
+        typealias Result = BallotWatchAPI.PlainEnglishResult
+        func decode(_ json: String) -> Result { Result(data: Data(json.utf8)) }
+        let ready = decode(#"{"status":"ok","explanation":{"summary":"Changes eligibility."}}"#)
+        guard case .ready(let explanation) = ready else { return XCTFail("Missing explanation") }
+        XCTAssertEqual(explanation.summary, "Changes eligibility.")
+        XCTAssertEqual(decode(#"{"status":"no_source"}"#), .noSource)
+        XCTAssertEqual(decode(#"{"status":"unavailable"}"#), .unavailable)
+        XCTAssertEqual(decode(#"{"status":"ok","explanation":{"summary":""}}"#), .failed)
+        XCTAssertEqual(decode(#"{"status":"failed"}"#), .failed)
+        XCTAssertEqual(decode("invalid"), .failed)
+    }
+
+    func testPaginationFollowsOffsetAndKeepsRecordsAtCapOrLaterFailure() async throws {
+        struct Page: Decodable {
+            let items: [Int]
+            let pagination: Pagination
+            struct Pagination: Decodable { let next: String? }
+        }
+        func collect(_ pages: [Data]) async throws -> BillsCongressGov.Records<Int> {
+            try await BillsCongressGov.collectPages { offset in
+                let page = try JSONDecoder().decode(Page.self, from: pages[offset / 250])
+                return (page.items, page.pagination.next)
+            }
+        }
+        let pages = (0..<4).map { n in
+            Data(#"{"items":[\#(n)],"pagination":{"next":"https://api.congress.gov/page?limit=250&offset=\#((n+1)*250)"}}"#.utf8)
+        }
+        let capped = try await collect(pages)
+        XCTAssertTrue(capped.hasMore)
+        XCTAssertEqual(capped.rows, [0,1,2,3])
+        let complete = try await collect([pages[0], Data(#"{"items":[5],"pagination":{}}"#.utf8)])
+        XCTAssertEqual(complete.rows, [0,5])
+        XCTAssertFalse(complete.hasMore)
+        let partial = try await collect([pages[0], Data()])
+        XCTAssertEqual(partial.rows, [0])
+        XCTAssertTrue(partial.hasMore)
     }
 }

@@ -12,7 +12,7 @@ struct AILine: View {
     let source: String
     @Environment(\.theme) private var theme
     var body: some View {
-        Text("Written by AI from \(source). Nothing is guessed from the title.")
+        Text("Written by AI from \(source).")
             .plainType(.fine).foregroundStyle(theme.ink3)
     }
 }

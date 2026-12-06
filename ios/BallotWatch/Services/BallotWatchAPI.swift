@@ -328,19 +328,44 @@ enum BallotWatchAPI {
     /// bill's official text, stored once per bill (shared/billExplainer.js).
     /// The first reader of a bill can wait several seconds while it is written.
     /// nil when there is none (no text published yet, or the service failed).
+    enum PlainEnglishResult: Equatable, Sendable {
+        case ready(PlainEnglishExplanation), noSource, unavailable, failed
+
+        init(data: Data) {
+            guard let body = try? JSONDecoder().decode(PlainEnglishResponse.self, from: data) else {
+                self = .failed
+                return
+            }
+            switch body.status {
+            case "ok":
+                guard let explanation = body.explanation, !explanation.summary.isEmpty else {
+                    self = .failed
+                    return
+                }
+                self = .ready(explanation)
+            case "no_source": self = .noSource
+            case "unavailable": self = .unavailable
+            default: self = .failed
+            }
+        }
+    }
+
     static func plainEnglish(billID: String) async -> PlainEnglishExplanation? {
+        if case .ready(let explanation) = await plainEnglishResult(billID: billID) { return explanation }
+        return nil
+    }
+
+    static func plainEnglishResult(billID: String) async -> PlainEnglishResult {
         var components = URLComponents(url: Config.siteURL.appendingPathComponent("api/explain"), resolvingAgainstBaseURL: false)
         components?.queryItems = [URLQueryItem(name: "bill", value: billID.lowercased())]
-        guard let url = components?.url else { return nil }
+        guard let url = components?.url else { return .failed }
         var request = URLRequest(url: url)
         request.timeoutInterval = 90
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         guard let (data, response) = try? await URLSession.shared.data(for: request),
-              let http = response as? HTTPURLResponse, http.statusCode == 200,
-              let body = try? JSONDecoder().decode(PlainEnglishResponse.self, from: data),
-              body.status == "ok", let explanation = body.explanation, !explanation.summary.isEmpty
-        else { return nil }
-        return explanation
+              let http = response as? HTTPURLResponse, http.statusCode == 200
+        else { return .failed }
+        return PlainEnglishResult(data: data)
     }
 
     // MARK: - Committee routing

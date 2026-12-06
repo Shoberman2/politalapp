@@ -178,18 +178,58 @@ enum BillsCongressGov {
         return try await get("bill/\(key.congress)/\(key.type)/\(key.number)/summaries", as: Response.self).summaries ?? []
     }
 
-    static func actions(_ key: BillKey) async throws -> [Action] {
-        struct Response: Decodable { let actions: [Action]? }
-        return try await get("bill/\(key.congress)/\(key.type)/\(key.number)/actions", as: Response.self).actions ?? []
+    struct Records<Item> {
+        var rows: [Item]
+        var hasMore = false
     }
 
-    static func cosponsors(_ key: BillKey) async throws -> [Person] {
-        struct Response: Decodable { let cosponsors: [Person]? }
-        return try await get(
-            "bill/\(key.congress)/\(key.type)/\(key.number)/cosponsors",
-            query: [.init(name: "limit", value: "250")],
-            as: Response.self
-        ).cosponsors ?? []
+    private struct Pagination: Decodable { let next: String? }
+
+    /// Keep the proxy host, credentials and query allow-list on every page.
+    /// Congress.gov's next URL supplies only the next offset.
+    static func collectPages<Item>(
+        fetch: (_ offset: Int) async throws -> (rows: [Item], next: String?)
+    ) async throws -> Records<Item> {
+        var result = Records<Item>(rows: [])
+        var offset = 0
+        for index in 0..<4 {
+            do {
+                let page = try await fetch(offset)
+                result.rows.append(contentsOf: page.rows)
+                guard let next = page.next, !next.isEmpty else {
+                    result.hasMore = false
+                    break
+                }
+                result.hasMore = true
+                guard let value = URLComponents(string: next)?.queryItems?.first(where: { $0.name == "offset" })?.value,
+                      let nextOffset = Int(value), nextOffset > offset else { break }
+                offset = nextOffset
+            } catch {
+                if index == 0 || Task.isCancelled { throw error }
+                break
+            }
+        }
+        return result
+    }
+
+    static func actions(_ key: BillKey) async throws -> Records<Action> {
+        struct Response: Decodable { let actions: [Action]; let pagination: Pagination? }
+        return try await collectPages { offset in
+            let page = try await get("bill/\(key.congress)/\(key.type)/\(key.number)/actions",
+                                     query: [.init(name: "limit", value: "250"), .init(name: "offset", value: String(offset))],
+                                     as: Response.self)
+            return (page.actions, page.pagination?.next)
+        }
+    }
+
+    static func cosponsors(_ key: BillKey) async throws -> Records<Person> {
+        struct Response: Decodable { let cosponsors: [Person]; let pagination: Pagination? }
+        return try await collectPages { offset in
+            let page = try await get("bill/\(key.congress)/\(key.type)/\(key.number)/cosponsors",
+                                     query: [.init(name: "limit", value: "250"), .init(name: "offset", value: String(offset))],
+                                     as: Response.self)
+            return (page.cosponsors, page.pagination?.next)
+        }
     }
 
     static func committees(_ key: BillKey) async throws -> [Committee] {
