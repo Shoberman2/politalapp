@@ -29,6 +29,101 @@ final class VoteGistTests: XCTestCase {
         XCTAssertEqual(vote.gist(cached: [:]), Glossary.entry("cloture")!.def + " An executive resolution on nominations.")
     }
 
+    private func titledVote(_ raw: String, _ billID: String = "119-hres-1679") -> ProfileVote {
+        let source = row(billID)
+        return ProfileVote(vote: source.vote, call: source.call, stats: nil, fallbackTitle: raw)
+    }
+
+    func testSenateDisapprovalResolutionPreservesQuotedSubject() {
+        let title = "A joint resolution providing for congressional disapproval under chapter 8 of title 5, United States Code, of the rule submitted by the Environmental Protection Agency relating to “California State Nonroad Engine Pollution Control Standards; Commercial Harbor Craft”."
+        let expected = "Overturning the EPA rule on “California State Nonroad Engine Pollution Control Standards; Commercial Harbor Craft”"
+        XCTAssertEqual(titledVote(title, "119-sjres-210").title, expected)
+        // The stored Senate title omits “to” before the opening quote.
+        XCTAssertEqual(titledVote(title.replacingOccurrences(of: "relating to", with: "relating"), "119-sjres-210").title, expected)
+    }
+
+    func testHouseDisapprovalResolutionNamesAgencyAndSubject() {
+        let title = "Providing for congressional disapproval under chapter 8 of title 5, United States Code, of the FINAL RULE submitted by Treasury with respect to Capital Standards."
+        XCTAssertEqual(titledVote(title, "119-hjres-12").title, "Overturning the Treasury rule on Capital Standards")
+    }
+
+    func testDisapprovalResolutionEntitledAndAgencyOnly() {
+        let base = "Congressional disapproval under chapter 8 of title 5, United States Code, of the rule submitted by the Department of Labor"
+        XCTAssertEqual(titledVote(base + " entitled \"Retirement Security\".").title,
+                       "Overturning the Department of Labor rule on \"Retirement Security\"")
+        XCTAssertEqual(titledVote(base + ".").title, "Overturning a rule from the Department of Labor")
+    }
+
+    func testCRAOnlyDropsTrailingDocumentTypesAndKeepsTheClosingQuote() {
+        let base = "Congressional disapproval under chapter 8 of title 5, United States Code, of the rule submitted by the Environmental Protection Agency"
+        let subject = "“California standards; Final Rule; Commercial Harbor Craft Regulations"
+        let suffix = "; Notice of Decision; FINAL RULE.; Interim Final Rule; Direct Final Rule; Request for Authorization; Opportunity for Public Hearing and Comment!”"
+        XCTAssertEqual(titledVote(base + " entitled " + subject + suffix).title, "Overturning the EPA rule on " + subject + "”")
+        XCTAssertEqual(titledVote(base).title, "Overturning a rule from the EPA")
+    }
+
+    func testCRAKeepsSingleSegmentAndRequiresExactDocumentType() {
+        let base = "Congressional disapproval under chapter 8 of title 5, United States Code, of the rule submitted by the Department of Labor entitled "
+        for subject in ["\"Final Rule\"", "Benefits; Proposed Final Rule", "Benefits; Notice of Decision Regarding Pensions"] {
+            XCTAssertEqual(titledVote(base + subject).title, "Overturning the Department of Labor rule on " + subject)
+        }
+        XCTAssertEqual(titledVote(base + "\"Final Rule; Notice of Decision\"").title,
+                       "Overturning the Department of Labor rule on \"Final Rule\"")
+    }
+
+    func testHouseRulesListOneThreeOrFiveDistinctMeasuresInOrder() {
+        let base = "Providing for consideration of the bill (H.R. 11142)"
+        XCTAssertEqual(titledVote(base).title, "House rules for debating H.R. 11142")
+        let three = base + ", the resolution (H.J. Res. 12), and the bill (S. 500)"
+        XCTAssertEqual(titledVote(three).title, "House rules for debating H.R. 11142, H.J.Res. 12 and S. 500")
+        let five = three + ", the bill (H.R. 3495), and the bill (H.R. 5012), including debate on (H.R. 11142)."
+        XCTAssertEqual(titledVote(five).title, "House rules for debating H.R. 11142, H.J.Res. 12, S. 500 and 2 more")
+    }
+
+    func testOtherTitlesUseTidyAndPlaceholdersKeepBillDisplay() {
+        let noNumbers = "Providing for consideration of a question of privilege."
+        XCTAssertEqual(titledVote(noNumbers).title, BillsFormat.tidy(noNumbers))
+        XCTAssertEqual(titledVote("American Franchise Act").title, "American Franchise Act")
+        XCTAssertEqual(titledVote("To improve retirement security.").title, "Improve retirement security")
+        XCTAssertEqual(titledVote("SJRES 210", "119-sjres-210").title, "S.J.Res. 210")
+    }
+
+    private func groupedVote(_ roll: String, _ bill: String?, _ day: String) -> ProfileVote {
+        let vote = BallotWatchAPI.VoteWithBill(politicianID: "B000490", billID: nil, rollCallID: roll,
+                                               positionRaw: "Yea", votedAt: day, sourceURL: nil, bill: nil)
+        let call = RollCall(id: roll, billID: bill, question: nil, description: nil, votedAt: day, createdAt: nil)
+        return ProfileVote(vote: vote, call: call, stats: nil, fallbackTitle: nil)
+    }
+
+    func testVoteBlocksPreserveDayBillAndRollCallFeedOrder() {
+        let a = groupedVote("first", "119-hr-1", "2026-12-01")
+        let b = groupedVote("second", "119-hr-2", "2026-12-01")
+        let c = groupedVote("third", "119-hr-1", "2026-12-03")
+        let d = groupedVote("fourth", "119-hr-1", "2026-12-01T22:00:00Z")
+        let groups = PoliticianDetailModel.dayGroups([a, b, c, d], calendar: PoliticianDetailModel.voteCalendar)
+        XCTAssertEqual(groups.map(\.date), [a.vote.date, c.vote.date])
+        XCTAssertEqual(groups.map { $0.blocks.map(\.id) }, [[a.id, b.id], [c.id]])
+        XCTAssertEqual(groups.first?.blocks.first?.additional.map(\.id), [d.id])
+        XCTAssertTrue(groups.last?.blocks.first?.additional.isEmpty == true)
+    }
+
+    func testBilllessVotesRemainSeparateOnTheSameDay() {
+        let a = groupedVote("cloture", nil, "2026-12-03")
+        let b = groupedVote("nomination", nil, "2026-12-03")
+        let groups = PoliticianDetailModel.dayGroups([a, b], calendar: PoliticianDetailModel.voteCalendar)
+        XCTAssertEqual(groups.map { $0.blocks.map(\.id) }, [[a.id, b.id]])
+    }
+
+    func testVoteDateLabelAddsYearOutsideCurrentCalendarYear() throws {
+        let calendar = PoliticianDetailModel.voteCalendar
+        let now = try XCTUnwrap(DateParsing.date(from: "2026-01-01"))
+        let past = try XCTUnwrap(DateParsing.date(from: "2025-12-03"))
+        let day = try XCTUnwrap(DateParsing.date(from: "2026-12-03"))
+        XCTAssertEqual(PoliticianDetailModel.voteDateLabel(day, weekday: true, now: now, calendar: calendar), "Thu, Dec 3")
+        XCTAssertEqual(PoliticianDetailModel.voteDateLabel(past, weekday: true, now: now, calendar: calendar), "Wed, Dec 3, 2025")
+        XCTAssertEqual(PoliticianDetailModel.voteDateLabel(day, weekday: false, now: now, calendar: calendar), "Dec 3")
+    }
+
     private func resultVote(_ question: String?, _ yes: Int, _ no: Int, senate: Bool = false) -> ProfileVote {
         let id = senate ? "senate-119-1-6" : "house-119-2-339"
         let call = RollCall(id: id, billID: "119-hr-3495", question: question, description: nil, votedAt: nil, createdAt: nil)

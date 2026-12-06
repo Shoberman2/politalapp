@@ -1,5 +1,66 @@
 import SwiftUI
 
+enum ProfileBillTitle {
+    private static let disapproval = try! NSRegularExpression(
+        pattern: #"^(?:a joint resolution )?(?:providing for )?congressional disapproval under chapter 8 of title 5, United States Code, of the (?:final )?rule submitted by (?:the )?(.+?)(?: (?:relating to|entitled|with respect to|relating(?= ["“])) (.+?))?\.?$"#,
+        options: [.caseInsensitive]
+    )
+    private static let measureNumber = try! NSRegularExpression(
+        pattern: #"\(\s*([hs](?:[.\s]*(?:r|j[.\s]*res|con[.\s]*res|res))?)[.\s]*(\d+)\s*\)"#,
+        options: [.caseInsensitive]
+    )
+
+    private static let documentTypes: Set<String> = [
+        "notice of decision", "final rule", "interim final rule", "direct final rule",
+        "request for authorization", "opportunity for public hearing and comment",
+    ]
+
+    private static func ruleSubject(_ subject: String) -> String {
+        var segments = subject.components(separatedBy: "; ")
+        let closingQuotes: [Character: Character] = ["“": "”", "‘": "’", "\"": "\"", "'": "'"]
+        let closingQuote = subject.first.flatMap { closingQuotes[$0] }
+        while segments.count > 1, let last = segments.last {
+            let name = last.replacingOccurrences(of: #"[\p{P}\s]+$"#, with: "", options: .regularExpression)
+            guard documentTypes.contains(name.lowercased()) else { break }
+            segments.removeLast()
+        }
+        let shortened = segments.joined(separator: "; ")
+        if shortened != subject, let closingQuote, subject.last == closingQuote {
+            return shortened + String(closingQuote)
+        }
+        return shortened
+    }
+
+    static func format(_ raw: String, key: BillKey?) -> String {
+        let tidy = BillsFormat.tidy(raw)
+        // Match the full source before tidy's 200-character display limit.
+        let title = raw.trimmed as NSString
+        let range = NSRange(location: 0, length: title.length)
+        if let match = disapproval.firstMatch(in: title as String, range: range) {
+            let agencyName = title.substring(with: match.range(at: 1))
+            let agency = agencyName.caseInsensitiveCompare("Environmental Protection Agency") == .orderedSame ? "EPA" : agencyName
+            let subject = match.range(at: 2)
+            if subject.location == NSNotFound { return "Overturning a rule from the \(agency)" }
+            return "Overturning the \(agency) rule on \(ruleSubject(title.substring(with: subject)))"
+        }
+        guard title.lowercased.hasPrefix("providing for consideration of "), let key else { return tidy }
+        var seen = Set<String>()
+        var measures: [String] = []
+        for match in measureNumber.matches(in: title as String, range: range) {
+            let type = title.substring(with: match.range(at: 1)).lowercased().filter(\.isLetter)
+            guard BillKey.typeLabels[type] != nil, let number = Int(title.substring(with: match.range(at: 2))) else { continue }
+            let display = BillKey(congress: key.congress, type: type, number: number).display
+            if seen.insert(display).inserted { measures.append(display) }
+        }
+        guard !measures.isEmpty else { return tidy }
+        var listed = Array(measures.prefix(3))
+        if measures.count > 3 { listed.append("\(measures.count - 3) more") }
+        let last = listed.removeLast()
+        let names = listed.isEmpty ? last : listed.joined(separator: ", ") + " and " + last
+        return "House rules for debating " + names
+    }
+}
+
 struct ProfileVote: Identifiable {
     let vote: BallotWatchAPI.VoteWithBill
     let call: RollCall?
@@ -19,7 +80,7 @@ struct ProfileVote: Identifiable {
         if let billID {
             let key = BillKey(id: billID)
             return [vote.bill?.title, fallbackTitle].compactMap { $0 }.first { BillKey.isRealTitle($0, for: key) }
-                ?? key?.display ?? billID
+                .map { ProfileBillTitle.format($0, key: key) } ?? key?.display ?? billID
         }
         return subjectParts.first ?? call?.question ?? "Recorded vote"
     }
