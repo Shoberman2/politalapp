@@ -3,6 +3,12 @@
 All notable changes to BallotWatch will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to a 4-digit version (`MAJOR.MINOR.PATCH.MICRO`) scheme.
 
+## [0.15.1.3] - 2026-12-06
+
+### Changed
+
+- The site icon is the ink Capitol on white, matching the iPhone app icon. In dark mode the tab icon switches to light ink on near-black.
+
 ## [0.15.1.2] - 2026-12-06
 
 ### Fixed
