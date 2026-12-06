@@ -128,11 +128,22 @@ enum BillsCongressGov {
 
     // MARK: Requests
 
-    private static func get<T: Decodable>(_ path: String, query: [URLQueryItem] = [], as: T.Type) async throws -> T {
+    static let requestTimeout: TimeInterval = 20
+
+    /// How long the Bills tab waits for the first page of the live list
+    /// before it shows the database copy. A cached list arrives in well
+    /// under a second; an uncached one can take Congress.gov 10 to 40
+    /// seconds, and the proxy gives up at 15 (504). "Load more" pages keep
+    /// `requestTimeout`: their database fallback is ordered differently.
+    static let listTimeout: TimeInterval = 5
+
+    private static func get<T: Decodable>(
+        _ path: String, query: [URLQueryItem] = [], timeout: TimeInterval = requestTimeout, as: T.Type
+    ) async throws -> T {
         var components = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty { components.queryItems = query }
         var request = URLRequest(url: components.url!)
-        request.timeoutInterval = 20
+        request.timeoutInterval = timeout
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw PostgRESTError.http(
@@ -153,7 +164,7 @@ enum BillsCongressGov {
             .init(name: "limit", value: String(limit)),
             .init(name: "offset", value: String(offset)),
             .init(name: "sort", value: "updateDate+desc"),
-        ], as: Response.self)
+        ], timeout: offset == 0 ? listTimeout : requestTimeout, as: Response.self)
         return response.bills ?? []
     }
 

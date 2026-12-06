@@ -113,7 +113,11 @@ BallotWatch/
   are public record.
 - **Congress.gov** (via the site proxy) — district numbers for House members.
   The Supabase roster stores `district` as `NULL` for every House member, so
-  "who holds CA-12" has to come from here.
+  "who holds CA-12" has to come from here. The Bills tab also browses the
+  current Congress from Congress.gov's live bill list. If that list fails, or
+  its first page takes more than 5 seconds (`BillsCongressGov.listTimeout`;
+  the other `BillsCongressGov` requests wait 20), the tab shows the database
+  copy instead.
 - **OpenFEC** (via the site proxy) — campaign-finance totals and receipts.
 - **US Census Geocoder** — address and coordinate → congressional district.
   (Google's Civic Information Representatives endpoint shut down 2025-04-30.)
@@ -158,11 +162,11 @@ by unit tests in `BallotWatchTests/DomainTests.swift`:
 
 ## Tests
 
-40 unit tests over the domain logic, and 6 UI smoke tests that run against the
-live backend — the most likely failure in this app is a query shape drifting
-from the schema, and a mocked test would never catch that. UI tests assert on
-structure, not on specific names or counts, so they don't fail whenever
-Congress votes.
+58 unit tests over the domain logic and the Bills tab's loading, and 7 UI smoke
+tests that run against the live backend — the most likely failure in this app
+is a query shape drifting from the schema, and a mocked test would never catch
+that. UI tests assert on structure, not on specific names or counts, so they
+don't fail whenever Congress votes.
 
 UI tests launch the app with `--reset-state` so a saved location from a previous
 run doesn't leak into the next.

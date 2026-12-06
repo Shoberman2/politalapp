@@ -1,0 +1,290 @@
+import XCTest
+@testable import BallotWatch
+
+/// The Bills tab's browse list reads Congress.gov first and the database copy
+/// when Congress.gov is slow. Leaving the tab mid-load cancels the load; that
+/// used to strand the tab on "Failed to load bills: cancelled".
+@MainActor
+final class BillsDeskModelTests: XCTestCase {
+
+    private final class Calls {
+        var live = 0
+        var archive = 0
+    }
+
+    private func dbBill(_ id: String) -> Bill {
+        Bill(
+            id: id, title: "Clean Water Restoration Act", introducedAt: "2026-12-03",
+            summary: nil, crsSummary: nil, policyArea: nil, sourceURL: nil,
+            sponsorBioguideID: nil, sponsorName: nil, sponsorParty: nil,
+            sponsorState: nil, legislativeStage: nil
+        )
+    }
+
+    private func liveBill(_ number: Int) throws -> BillsCongressGov.ListBill {
+        let json = """
+        {"congress": 119, "type": "HR", "number": "\(number)",
+         "title": "Clean Water Restoration Act", "introducedDate": "2026-12-03",
+         "latestAction": {"actionDate": "2026-12-04", "text": "Referred to the Committee on Energy and Commerce."}}
+        """
+        return try JSONDecoder().decode(BillsCongressGov.ListBill.self, from: Data(json.utf8))
+    }
+
+    /// Congress.gov timing out is the case the database copy exists for: the
+    /// tab shows it, with no error.
+    func testSlowLiveListShowsTheDatabaseCopy() async {
+        let calls = Calls()
+        let model = BillsDeskModel(sources: .init(
+            liveList: { _, _, _, _ in calls.live += 1; throw URLError(.timedOut) },
+            sponsors: { _ in [] },
+            archive: { congress, _, _, _ in
+                calls.archive += 1
+                XCTAssertEqual(congress, BillsFormat.congressMax)
+                return [self.dbBill("119-hr-1")]
+            }
+        ))
+
+        await model.loadIfNeeded()
+
+        XCTAssertEqual(calls.live, 1)
+        XCTAssertEqual(calls.archive, 1)
+        XCTAssertNil(model.error)
+        XCTAssertFalse(model.isLoading)
+        XCTAssertEqual(model.items.map(\.id), ["119-hr-1"])
+
+        // Coming back to the tab does not load a finished list again.
+        await model.loadIfNeeded()
+
+        XCTAssertEqual(calls.live, 1)
+        XCTAssertEqual(calls.archive, 1)
+    }
+
+    /// Switching tabs cancels the tab's task. That is not an error, not a
+    /// reason to fall back to the database, and not a reason to skip
+    /// Congress.gov next time; the tab loads again when it reappears.
+    func testCancelledLoadIsNotAnErrorAndLoadsAgainOnReturn() async throws {
+        let calls = Calls()
+        let bill = try liveBill(5)
+        let model = BillsDeskModel(sources: .init(
+            liveList: { _, _, _, _ in
+                calls.live += 1
+                // The first time, Congress.gov is still answering when the
+                // reader leaves the tab. URLSession reports that as
+                // URLError(.cancelled), not CancellationError.
+                if calls.live == 1 {
+                    do { try await Task.sleep(for: .seconds(30)) } catch { throw URLError(.cancelled) }
+                }
+                return [bill]
+            },
+            sponsors: { _ in [] },
+            // A cancelled task fails this read at once, the way PostgREST does.
+            archive: { _, _, _, _ in
+                calls.archive += 1
+                if Task.isCancelled { throw PostgRESTError.transport(URLError(.cancelled)) }
+                return []
+            }
+        ))
+
+        let tab = Task { await model.loadIfNeeded() }
+        tab.cancel()
+        await tab.value
+
+        XCTAssertNil(model.error, "A cancelled load must not show \"Failed to load bills: cancelled\"")
+        XCTAssertTrue(model.isLoading, "The spinner stays until the tab reappears and loads")
+        XCTAssertTrue(model.items.isEmpty)
+        XCTAssertEqual(calls.archive, 0)
+
+        await model.loadIfNeeded()
+
+        XCTAssertEqual(calls.live, 2, "The live list is tried again: a cancel is not a Congress.gov failure")
+        XCTAssertNil(model.error)
+        XCTAssertFalse(model.isLoading)
+        XCTAssertEqual(model.items.map(\.id), ["119-hr-5"])
+    }
+
+    /// Congress.gov timed out and the database copy is loading when the reader
+    /// leaves the tab. PostgREST reports that cancel as a transport error; it
+    /// is still not an error to show, and the tab loads again on return.
+    func testLeavingTheTabDuringTheDatabaseFallbackLoadsAgainOnReturn() async {
+        let calls = Calls()
+        let model = BillsDeskModel(sources: .init(
+            liveList: { _, _, _, _ in calls.live += 1; throw URLError(.timedOut) },
+            sponsors: { _ in [] },
+            archive: { _, _, _, _ in
+                calls.archive += 1
+                if calls.archive == 1 {
+                    do { try await Task.sleep(for: .seconds(30)) } catch {
+                        throw PostgRESTError.transport(URLError(.cancelled))
+                    }
+                }
+                return [self.dbBill("119-hr-3")]
+            }
+        ))
+
+        let tab = Task { await model.loadIfNeeded() }
+        // Wait until the database read has started, then leave the tab.
+        for _ in 0..<1000 where calls.archive == 0 { await Task.yield() }
+        XCTAssertEqual(calls.archive, 1)
+        tab.cancel()
+        await tab.value
+
+        XCTAssertNil(model.error, "A cancelled database read must not show \"Failed to load bills: cancelled\"")
+        XCTAssertTrue(model.isLoading)
+        XCTAssertTrue(model.items.isEmpty)
+
+        await model.loadIfNeeded()
+
+        // Congress.gov just timed out, so the cooldown sends this load straight
+        // to the database copy.
+        XCTAssertEqual(calls.live, 1)
+        XCTAssertNil(model.error)
+        XCTAssertFalse(model.isLoading)
+        XCTAssertEqual(model.items.map(\.id), ["119-hr-3"])
+    }
+
+    /// Leaving the tab while the sponsor bylines load is a cancel too: the
+    /// list is not kept without bylines, and the tab loads again on return.
+    func testCancelDuringSponsorReadLoadsAgainOnReturn() async throws {
+        let calls = Calls()
+        let bill = try liveBill(5)
+        let model = BillsDeskModel(sources: .init(
+            liveList: { _, _, _, _ in calls.live += 1; return [bill] },
+            sponsors: { _ in try Task.checkCancellation(); return [] },
+            archive: { _, _, _, _ in calls.archive += 1; return [] }
+        ))
+
+        let tab = Task { await model.loadIfNeeded() }
+        tab.cancel()
+        await tab.value
+
+        XCTAssertTrue(model.items.isEmpty)
+        XCTAssertTrue(model.isLoading)
+        XCTAssertNil(model.error)
+        XCTAssertEqual(calls.archive, 0)
+
+        await model.loadIfNeeded()
+
+        XCTAssertEqual(calls.live, 2)
+        XCTAssertEqual(model.items.map(\.id), ["119-hr-5"])
+        XCTAssertFalse(model.isLoading)
+    }
+
+    /// Pull to refresh swaps the list for the spinner, and SwiftUI cancels a
+    /// `.refreshable` action whose view goes away. The reload still finishes.
+    func testRefreshFinishesWhenItsTaskIsCancelled() async throws {
+        let calls = Calls()
+        let first = try liveBill(5)
+        let second = try liveBill(6)
+        let model = BillsDeskModel(sources: .init(
+            liveList: { _, _, _, _ in
+                calls.live += 1
+                try Task.checkCancellation()
+                return calls.live == 1 ? [first] : [second]
+            },
+            sponsors: { _ in [] },
+            archive: { _, _, _, _ in calls.archive += 1; try Task.checkCancellation(); return [] }
+        ))
+        await model.loadIfNeeded()
+        XCTAssertEqual(model.items.map(\.id), ["119-hr-5"])
+
+        let pull = Task { await model.refresh() }
+        pull.cancel()
+        await pull.value
+
+        XCTAssertEqual(model.items.map(\.id), ["119-hr-6"])
+        XCTAssertNil(model.error)
+        XCTAssertFalse(model.isLoading)
+    }
+
+    /// A URLError.cancelled that does not come from a cancelled task (a
+    /// cancelled sign-in challenge on public Wi-Fi) is a failure like any
+    /// other: the database copy shows.
+    func testCancelledURLErrorOutsideACancelledTaskShowsTheDatabaseCopy() async {
+        let model = BillsDeskModel(sources: .init(
+            liveList: { _, _, _, _ in throw URLError(.cancelled) },
+            sponsors: { _ in [] },
+            archive: { _, _, _, _ in [self.dbBill("119-hr-2")] }
+        ))
+
+        await model.loadIfNeeded()
+
+        XCTAssertNil(model.error)
+        XCTAssertFalse(model.isLoading)
+        XCTAssertEqual(model.items.map(\.id), ["119-hr-2"])
+    }
+
+    /// When the database copy fails too, the reader still gets the error and
+    /// its Try Again button.
+    func testFailureOfBothSourcesStillShowsTheError() async {
+        let model = BillsDeskModel(sources: .init(
+            liveList: { _, _, _, _ in throw URLError(.timedOut) },
+            sponsors: { _ in [] },
+            archive: { _, _, _, _ in throw URLError(.notConnectedToInternet) }
+        ))
+
+        await model.loadIfNeeded()
+
+        XCTAssertNotNil(model.error)
+        XCTAssertTrue(model.error?.hasPrefix("Failed to load bills") ?? false)
+        XCTAssertFalse(model.isLoading)
+    }
+}
+
+/// The Bills tab waits `listTimeout` for the first page of Congress.gov's
+/// live list, then shows the database copy. "Load more" pages and every
+/// other Congress.gov request keep `requestTimeout`.
+final class BillsCongressGovTimeoutTests: XCTestCase {
+
+    /// Answers proxy requests with an empty list and records each request's
+    /// timeout by URL path and offset.
+    private final class RecordingProtocol: URLProtocol {
+        static var timeouts: [String: TimeInterval] = [:]
+
+        static func key(_ url: URL?) -> String? {
+            guard let url, url.path.contains("/api/proxy/congress/") else { return nil }
+            let path = url.path.components(separatedBy: "/api/proxy/congress/").last ?? ""
+            let offset = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first { $0.name == "offset" }?.value
+            return offset.map { "\(path)?offset=\($0)" } ?? path
+        }
+
+        override class func canInit(with request: URLRequest) -> Bool { key(request.url) != nil }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+        override func startLoading() {
+            if let key = Self.key(request.url) { Self.timeouts[key] = request.timeoutInterval }
+            let response = HTTPURLResponse(
+                url: request.url!, statusCode: 200, httpVersion: nil,
+                headerFields: ["Content-Type": "application/json"]
+            )!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(#"{"bills": [], "bill": null}"#.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+
+        override func stopLoading() {}
+    }
+
+    override func setUp() {
+        super.setUp()
+        RecordingProtocol.timeouts = [:]
+        URLProtocol.registerClass(RecordingProtocol.self)
+    }
+
+    override func tearDown() {
+        URLProtocol.unregisterClass(RecordingProtocol.self)
+        super.tearDown()
+    }
+
+    func testFirstPageGetsTheShortBudgetAndEverythingElseTheFullTimeout() async throws {
+        XCTAssertLessThan(BillsCongressGov.listTimeout, BillsCongressGov.requestTimeout)
+
+        _ = try await BillsCongressGov.list(congress: 119, type: nil, limit: 20, offset: 0)
+        _ = try await BillsCongressGov.list(congress: 119, type: nil, limit: 20, offset: 20)
+        _ = try await BillsCongressGov.detail(try XCTUnwrap(BillKey(id: "119-hr-1")))
+
+        XCTAssertEqual(RecordingProtocol.timeouts["bill/119?offset=0"], BillsCongressGov.listTimeout)
+        XCTAssertEqual(RecordingProtocol.timeouts["bill/119?offset=20"], BillsCongressGov.requestTimeout)
+        XCTAssertEqual(RecordingProtocol.timeouts["bill/119/hr/1"], BillsCongressGov.requestTimeout)
+    }
+}
