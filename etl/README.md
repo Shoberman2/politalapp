@@ -226,28 +226,43 @@ The pipeline runs automatically:
 
 Manual trigger available in GitHub Actions with custom parameters.
 
-**Daily run order and time limits** (`etl/run.ts`). GitHub cancels the daily
-job at 60 minutes, so the run is ordered by what the site needs most and every
-step that waits on Congress.gov stops starting new work by a deadline:
+**Daily run order and time limits** (`etl/run.ts`). The run is ordered by
+what the site needs most, and every step that waits on Congress.gov or the AI
+providers stops starting new work by a deadline:
 
-1. Extract and transform the roll calls in the window (a few minutes).
+1. Extract and transform the roll calls in the window. No new roll call is
+   fetched after 20 minutes (`ETL_VOTES_BUDGET_MINUTES`); the ones already
+   fetched are kept and the rest come with the next run.
 2. Write them: politicians, the bills they name, roll calls, member votes.
 3. Compute member and roll-call stats for those votes.
 4. List bills introduced or updated in the last 100 days and fetch their
-   details, then write them with routings and cosponsors. Stops starting new
-   Congress.gov requests after 25 minutes (`ETL_INTRO_BILLS_BUDGET_MINUTES`).
-   Bills listed but not yet detailed are written with list-only data; the CRS
-   step fills them in later.
+   details, then write them with routings and cosponsors. No new Congress.gov
+   request starts after 25 minutes (`ETL_INTRO_BILLS_BUDGET_MINUTES`), and a
+   failed request is not retried past it. Bills listed but not yet detailed
+   are written with list-only data; the CRS step fills them in later.
 5. CRS summaries, AI summaries, then explanation pre-warm (its own 20-minute
-   budget). CRS and pre-warm start no new bill after the job deadline, 50
-   minutes after the run began (`ETL_JOB_BUDGET_MINUTES`).
+   budget). None starts a new bill after the job deadline, 50 minutes after
+   the run began (`ETL_JOB_BUDGET_MINUTES`).
 
 Each Congress.gov request gives up after 60 seconds
-(`CONGRESS_REQUEST_TIMEOUT_MS` in `utils.ts`) and is retried, instead of
-hanging until Cloudflare answers 502. On 2026-12-05 and 12-06 such hangs
-stretched the bill listing from 5 minutes to 43, both runs were cancelled,
-and the votes they had already fetched were never written, because the write
-came after the bill listing.
+(`CONGRESS_REQUEST_TIMEOUT_MS` in `utils.ts`) instead of hanging until
+Cloudflare answers 502. Work already running at a deadline can finish after
+it, so the workflow's `timeout-minutes` (75) sits well above the job deadline.
+
+`last_successful_run` in `etl_metadata` is written when the votes and their
+stats were saved without errors. A failed bills write is still reported and
+still fails the workflow, but it does not hold back the freshness marker.
+
+On 2026-12-05 and 12-06 Congress.gov hangs stretched the bill listing from 5
+minutes to 43 and both runs were cancelled at the old 60-minute limit. The
+votes they had already fetched were never written, because the write came
+after the bill listing.
+
+When a batch of bills is written, every row carries the same sponsor and
+stage columns, from this run or from the stored row (`withUniformSponsorColumns`
+in `load.ts`). PostgREST fills a column a row lacks with NULL, so a bill
+without a sponsor this run used to lose its stored sponsor when it shared a
+batch with one that had one.
 
 ## Database Schema
 

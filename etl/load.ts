@@ -266,6 +266,40 @@ export function mergeBillRow(
   return row;
 }
 
+const SPONSOR_AND_STAGE_COLUMNS = [
+  'sponsor_bioguide_id',
+  'sponsor_name',
+  'sponsor_party',
+  'sponsor_state',
+  'legislative_stage',
+] as const;
+
+/**
+ * Gives every row of one upsert batch the same sponsor and stage columns.
+ *
+ * PostgREST upserts a batch with the union of its rows' columns and writes
+ * NULL where a row lacks one. mergeBillRow leaves those columns out when this
+ * run does not know them (a list-only bill, a failed detail fetch), so such a
+ * bill batched with one that has a sponsor used to have its stored sponsor
+ * erased. A missing column now carries the stored value, or null for a bill
+ * that is not stored yet. Only for batches whose stored rows were read.
+ */
+export function withUniformSponsorColumns(
+  rows: Record<string, unknown>[],
+  stored: Map<string, Partial<Bill>>
+): Record<string, unknown>[] {
+  const present = SPONSOR_AND_STAGE_COLUMNS.filter((c) => rows.some((r) => c in r));
+  if (present.length === 0) return rows;
+  return rows.map((row) => {
+    const out = { ...row };
+    const prior = stored.get(String(row.id)) as Record<string, unknown> | undefined;
+    for (const column of present) {
+      if (!(column in out)) out[column] = prior?.[column] ?? null;
+    }
+    return out;
+  });
+}
+
 /**
  * Upserts bills to Supabase.
  *
@@ -298,7 +332,7 @@ async function upsertBills(
     const existingBills = new Map<string, Partial<Bill>>();
     const { data: existing, error: readError } = await supabase
       .from('bills')
-      .select('id, title, introduced_at, summary, crs_summary, policy_area')
+      .select('id, title, introduced_at, summary, crs_summary, policy_area, sponsor_bioguide_id, sponsor_name, sponsor_party, sponsor_state, legislative_stage')
       .in('id', batch.map((b) => b.id));
     if (readError) {
       result.errors.push(`Bills read error (existing rows left untouched, new ids inserted only): ${readError.message}`);
@@ -326,9 +360,12 @@ async function upsertBills(
       const { data, error } = await supabase
         .from('bills')
         .upsert(
-          // Only include sponsor cols when we have a value, so older rows whose
-          // detail fetch was skipped don't get null'd out (see mergeBillRow).
-          batch.map((b) => mergeBillRow(b, existingBills.get(b.id))),
+          // Sponsor and stage come from this run when it knows them, else
+          // from the stored row (see withUniformSponsorColumns).
+          withUniformSponsorColumns(
+            batch.map((b) => mergeBillRow(b, existingBills.get(b.id))),
+            existingBills
+          ),
           {
             onConflict: 'id',
             ignoreDuplicates: false,

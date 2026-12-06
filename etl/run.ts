@@ -130,19 +130,23 @@ function reportValidation(data: TransformedData, result: ETLRunResult): void {
   }
 }
 
-/** Folds a second load (the introduced bills) into the run's load result. */
-export function addLoadResult(total: LoadResult, more: LoadResult): void {
-  total.politiciansUpserted += more.politiciansUpserted;
-  total.billsUpserted += more.billsUpserted;
-  total.rollCallsUpserted += more.rollCallsUpserted;
-  total.votesInserted += more.votesInserted;
-  total.billCommitteeRoutingsUpserted =
-    (total.billCommitteeRoutingsUpserted ?? 0) + (more.billCommitteeRoutingsUpserted ?? 0);
-  total.billCosponsorsUpserted =
-    (total.billCosponsorsUpserted ?? 0) + (more.billCosponsorsUpserted ?? 0);
-  total.unknownCommitteeCodesLogged =
-    (total.unknownCommitteeCodesLogged ?? 0) + (more.unknownCommitteeCodesLogged ?? 0);
-  total.errors.push(...more.errors);
+/**
+ * The run's total across the votes load and the introduced-bills load. Bill
+ * counts are upserts: a bill both feeds produce is written twice.
+ */
+export function combineLoadResults(votes: LoadResult, bills: LoadResult): LoadResult {
+  return {
+    politiciansUpserted: votes.politiciansUpserted + bills.politiciansUpserted,
+    billsUpserted: votes.billsUpserted + bills.billsUpserted,
+    rollCallsUpserted: votes.rollCallsUpserted + bills.rollCallsUpserted,
+    votesInserted: votes.votesInserted + bills.votesInserted,
+    billCommitteeRoutingsUpserted:
+      (votes.billCommitteeRoutingsUpserted ?? 0) + (bills.billCommitteeRoutingsUpserted ?? 0),
+    billCosponsorsUpserted: (votes.billCosponsorsUpserted ?? 0) + (bills.billCosponsorsUpserted ?? 0),
+    unknownCommitteeCodesLogged:
+      (votes.unknownCommitteeCodesLogged ?? 0) + (bills.unknownCommitteeCodesLogged ?? 0),
+    errors: [...votes.errors, ...bills.errors],
+  };
 }
 
 // =============================================================================
@@ -227,7 +231,11 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
     // EXTRACT PHASE
     // ===========================================
     logger.info('=== EXTRACT PHASE ===');
-    const extractedData = await extractRecentVotes(config, startTime);
+    const votesDeadline = Math.min(
+      startTime.getTime() + minutesFromEnv('ETL_VOTES_BUDGET_MINUTES', 20) * 60_000,
+      jobDeadline
+    );
+    const extractedData = await extractRecentVotes(config, startTime, votesDeadline);
     result.extractedVotes = extractedData.length;
 
     if (extractedData.length === 0) {
@@ -346,17 +354,28 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
       votes: transformedData.votes.length,
     };
 
+    // The bills load is reported like the votes load, but it cannot stop the
+    // run or the freshness marker: the votes and stats are already saved.
+    let billsLoadErrors = 0;
     if (introPayload) {
       reportValidation(introPayload, result);
       logger.info('=== LOAD PHASE (bills) ===');
-      const billsLoad = await loadToSupabase(introPayload, config);
-      addLoadResult(loadResult, billsLoad);
-      result.errors.push(...billsLoad.errors);
-      logger.info('Load complete', {
-        billsUpserted: billsLoad.billsUpserted,
-        routingsUpserted: billsLoad.billCommitteeRoutingsUpserted ?? 0,
-        cosponsorsUpserted: billsLoad.billCosponsorsUpserted ?? 0,
-      });
+      try {
+        const billsLoad = await loadToSupabase(introPayload, config);
+        billsLoadErrors = billsLoad.errors.length;
+        result.loadResult = combineLoadResults(loadResult, billsLoad);
+        result.errors.push(...billsLoad.errors);
+        logger.info('Load complete', {
+          billsUpserted: billsLoad.billsUpserted,
+          routingsUpserted: billsLoad.billCommitteeRoutingsUpserted ?? 0,
+          cosponsorsUpserted: billsLoad.billCosponsorsUpserted ?? 0,
+        });
+      } catch (billsLoadError) {
+        const message = billsLoadError instanceof Error ? billsLoadError.message : String(billsLoadError);
+        billsLoadErrors = 1;
+        result.errors.push(`Bills load: ${message}`);
+        logger.error('Bills load failed, continuing', billsLoadError);
+      }
     }
 
     // ===========================================
@@ -378,7 +397,7 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
     // ===========================================
     if (!options.skipEnrich) {
       logger.info('=== ENRICH PHASE ===');
-      const enrichResult = await enrichBillsWithSummaries(config);
+      const enrichResult = await enrichBillsWithSummaries(config, undefined, jobDeadline);
       logger.info('Enrichment complete', enrichResult);
 
       if (enrichResult.errors.length > 0) {
@@ -412,7 +431,10 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
     // FINAL SUMMARY
     // ===========================================
     result.endTime = new Date();
-    result.success = loadResult.errors.length === 0 && (statsResult?.errors.length ?? 0) === 0;
+    // The exit status reports every load; the freshness marker needs only the
+    // votes and their stats, which is what it tells the site about.
+    result.success =
+      loadResult.errors.length === 0 && billsLoadErrors === 0 && (statsResult?.errors.length ?? 0) === 0;
 
     if (shouldMarkSuccessfulRun(loadResult, statsResult, config)) {
       try {
@@ -427,7 +449,7 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
         logger.error('ETL metadata update failed', metadataError);
       }
     } else if (!config.dryRun) {
-      logger.warn('Skipping last_successful_run update because critical ETL errors occurred', {
+      logger.warn('Skipping last_successful_run update because the votes load or stats had errors', {
         loadErrors: loadResult.errors.length,
         statsErrors: statsResult?.errors.length ?? 0,
       });
@@ -440,9 +462,9 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
       extractedVotes: result.extractedVotes,
       transformedRecords: result.transformedRecords,
       loadedRecords: {
-        politicians: loadResult.politiciansUpserted,
-        bills: loadResult.billsUpserted,
-        votes: loadResult.votesInserted,
+        politicians: (result.loadResult ?? loadResult).politiciansUpserted,
+        bills: (result.loadResult ?? loadResult).billsUpserted,
+        votes: (result.loadResult ?? loadResult).votesInserted,
       },
       errorCount: result.errors.length,
     });

@@ -192,7 +192,9 @@ export interface EnrichmentResult {
  */
 export async function enrichBillsWithSummaries(
   config: ETLConfig,
-  maxBills: number = 50
+  maxBills: number = 50,
+  /** No new bill is started after this time (ms since epoch). */
+  deadline: number = Number.POSITIVE_INFINITY
 ): Promise<EnrichmentResult> {
   const result: EnrichmentResult = {
     billsProcessed: 0,
@@ -222,6 +224,10 @@ export async function enrichBillsWithSummaries(
 
   // Process each bill
   for (const bill of bills) {
+    if (Date.now() >= deadline) {
+      logger.warn(`AI summaries: time limit reached after ${result.billsProcessed} of ${bills.length} bills; the rest wait for the next run`);
+      break;
+    }
     result.billsProcessed++;
 
     try {

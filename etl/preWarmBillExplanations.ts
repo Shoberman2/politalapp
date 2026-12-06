@@ -216,6 +216,12 @@ export async function preWarmBillExplanations(
       const slot = Math.max(nextSlot, Date.now());
       nextSlot = slot + spacingMs;
       await sleep(slot - Date.now());
+      // The wait for this bill's slot can cross the budget; check again so no
+      // worker starts a bill after it.
+      if (Date.now() - startedAt > budgetMs) {
+        stop = true;
+        break;
+      }
 
       result.scanned++;
       try {

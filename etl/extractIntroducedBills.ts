@@ -216,6 +216,9 @@ export async function extractIntroducedBills(
   const includeCosponsors = options.includeCosponsors ?? true;
   const deadline = options.deadline ?? Number.POSITIVE_INFINITY;
   const outOfTime = () => Date.now() >= deadline;
+  // retry() normally tries every error three times; past the deadline a
+  // failed request is not tried again, so one request at most runs over.
+  const retryInTime = () => !outOfTime();
   let listingCutShort = false;
   const dateRange = daysBack == null ? null : getDateTimeRange(daysBack);
 
@@ -255,7 +258,8 @@ export async function extractIntroducedBills(
             `/bill/${congress}/${type}`,
             config.congressApiKey,
             params
-          )
+          ),
+          3, 1000, retryInTime
         );
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -310,7 +314,8 @@ export async function extractIntroducedBills(
           fetchCongressApi<BillDetailResponse>(
             `/bill/${congressNum}/${typeLower}/${number}`,
             config.congressApiKey
-          )
+          ),
+          3, 1000, retryInTime
         );
         const d = detail.bill;
         if (d) {
@@ -330,13 +335,14 @@ export async function extractIntroducedBills(
       // Optional sub-fetches. The daily ETL keeps these on; the historical
       // bill backfill can disable them so bill visibility is not blocked by
       // much larger routing/cosponsor call volume.
-      if (includeCommittees) {
+      if (includeCommittees && !outOfTime()) {
         try {
           const committeesRes = await retry(() =>
             fetchCongressApi<BillCommitteesResponse>(
               `/bill/${congressNum}/${typeLower}/${number}/committees`,
               config.congressApiKey
-            )
+            ),
+            3, 1000, retryInTime
           );
           billCommittees = committeesRes.committees ?? [];
         } catch (err) {
@@ -345,13 +351,14 @@ export async function extractIntroducedBills(
         }
       }
 
-      if (includeCosponsors) {
+      if (includeCosponsors && !outOfTime()) {
         try {
           const cospRes = await retry(() =>
             fetchCongressApi<BillCosponsorsResponse>(
               `/bill/${congressNum}/${typeLower}/${number}/cosponsors`,
               config.congressApiKey
-            )
+            ),
+            3, 1000, retryInTime
           );
           billCosponsors = cospRes.cosponsors ?? [];
         } catch (err) {

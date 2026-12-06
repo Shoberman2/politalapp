@@ -5,7 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // a per-request timeout, and deadlines in the bill listing, the CRS pass and
 // the explanation pre-warm.
 
-const clock = vi.hoisted(() => ({ now: 1_000_000, jumpAfterList: null as null | number }))
+const clock = vi.hoisted(() => ({
+  now: 1_000_000,
+  jumpAfterList: null as null | number,
+  // When set, the first bill detail moves the clock here and answers 503.
+  detailFailsAt: null as null | number,
+}))
 
 const congressApi = vi.hoisted(() => ({
   calls: [] as string[],
@@ -26,7 +31,14 @@ vi.mock('../../etl/utils.js', async (importOriginal) => ({
         ],
       }
     }
-    if (/^\/bill\/119\/hr\/\d+$/.test(endpoint)) return { bill: { title: 'Detailed Act', introducedDate: '2026-01-05' } }
+    if (/^\/bill\/119\/hr\/\d+$/.test(endpoint)) {
+      if (clock.detailFailsAt != null) {
+        clock.now = clock.detailFailsAt
+        throw new Error('Congress API error: 503 Service Unavailable')
+      }
+      return { bill: { title: 'Detailed Act', introducedDate: '2026-01-05' } }
+    }
+    if (/\/(committees|cosponsors)$/.test(endpoint)) return { committees: [], cosponsors: [] }
     if (/\/summaries$/.test(endpoint)) return { summaries: [] }
     throw new Error(`unexpected endpoint ${endpoint}`)
   },
@@ -60,6 +72,7 @@ describe('time limits on Congress.gov work', () => {
     congressApi.calls.length = 0
     clock.now = 1_000_000
     clock.jumpAfterList = null
+    clock.detailFailsAt = null
     vi.spyOn(Date, 'now').mockImplementation(() => clock.now)
   })
   afterEach(() => {
@@ -88,6 +101,27 @@ describe('time limits on Congress.gov work', () => {
       ['119-hr-2', 'Listed Two Act'],
     ])
     expect(result.stats.detailed).toBe(0)
+  })
+
+  it('a request that fails after the deadline is not retried, and the bill gets nothing more', async () => {
+    clock.detailFailsAt = 2_000_000
+    const { extractIntroducedBills } = await import('../../etl/extractIntroducedBills')
+    const result = await extractIntroducedBills(config, {
+      ...listOnly, includeCommittees: true, includeCosponsors: true, maxDetailCalls: 5, deadline: 1_500_000,
+    })
+
+    // One detail attempt (no retries past the deadline), no committees or
+    // cosponsors for that bill, and no detail for the next one.
+    expect(congressApi.calls).toEqual(['/bill/119/hr', '/bill/119/hr/1'])
+    expect(result.bills.map((b) => b.id)).toEqual(['119-hr-1', '119-hr-2'])
+  })
+
+  it('before the deadline a failed request is still retried three times', async () => {
+    clock.detailFailsAt = 1_100_000
+    const { extractIntroducedBills } = await import('../../etl/extractIntroducedBills')
+    await extractIntroducedBills(config, { ...listOnly, maxDetailCalls: 1, deadline: 9_000_000 })
+
+    expect(congressApi.calls.filter((c) => c === '/bill/119/hr/1')).toHaveLength(3)
   })
 
   it('without a deadline the bill listing details every bill, as before', async () => {

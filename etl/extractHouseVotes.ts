@@ -217,6 +217,12 @@ interface MemberListResponse {
 export async function extractRecentVotes(
   config: ETLConfig,
   now = new Date(),
+  /**
+   * No new roll call is fetched after this time (ms since epoch); the votes
+   * already fetched are returned. The daily job sets it so a failing
+   * Congress.gov cannot keep the votes it has from being written.
+   */
+  deadline: number = Number.POSITIVE_INFINITY,
 ): Promise<ExtractedVoteData[]> {
   const { fromDate, toDate } = getDateRange(config.daysBack, now);
   logger.info(`Extracting votes from ${fromDate} to ${toDate}`);
@@ -228,8 +234,8 @@ export async function extractRecentVotes(
   // Fetch both Congresses when the lookback crosses the turnover, starting
   // with the newest so the per-run vote cap still prioritizes recent votes.
   for (let congress = current; congress >= earliest; congress--) {
-    extractedVotes.push(...await extractChamberVotes(config, 'house', congress, fromDate, toDate));
-    extractedVotes.push(...await extractChamberVotes(config, 'senate', congress, fromDate, toDate));
+    extractedVotes.push(...await extractChamberVotes(config, 'house', congress, fromDate, toDate, deadline));
+    extractedVotes.push(...await extractChamberVotes(config, 'senate', congress, fromDate, toDate, deadline));
     if (extractedVotes.length >= config.maxVotesPerRun) break;
   }
 
@@ -255,13 +261,14 @@ async function extractChamberVotes(
   chamber: 'house' | 'senate',
   congress: number,
   fromDate: string,
-  toDate: string
+  toDate: string,
+  deadline: number = Number.POSITIVE_INFINITY
 ): Promise<ExtractedVoteData[]> {
   const extractedVotes: ExtractedVoteData[] = [];
 
   try {
     if (chamber === 'senate') {
-      return await extractSenateVotesFromXML(config, congress, fromDate, toDate);
+      return await extractSenateVotesFromXML(config, congress, fromDate, toDate, deadline);
     }
 
     const voteList = await fetchVoteList(config.congressApiKey, chamber, congress);
@@ -280,6 +287,10 @@ async function extractChamberVotes(
 
     // Fetch details for each vote
     for (const vote of filteredVotes) {
+      if (Date.now() >= deadline) {
+        logger.warn(`Time limit reached: keeping ${extractedVotes.length} ${chamber} votes, the rest wait for the next run`);
+        break;
+      }
       try {
         const voteData = await extractSingleVote(
           config.congressApiKey,
@@ -385,7 +396,8 @@ async function extractSenateVotesFromXML(
   config: ETLConfig,
   congress: number,
   fromDate: string,
-  toDate: string
+  toDate: string,
+  deadline: number = Number.POSITIVE_INFINITY
 ): Promise<ExtractedVoteData[]> {
   const extractedVotes: ExtractedVoteData[] = [];
 
@@ -553,6 +565,10 @@ async function extractSenateVotesFromXML(
 
       // Fetch individual vote XMLs for member positions
       for (const entry of filteredEntries) {
+        if (Date.now() >= deadline) {
+          logger.warn(`Time limit reached: keeping ${extractedVotes.length} Senate votes, the rest wait for the next run`);
+          break;
+        }
         try {
           const voteNum = entry.number;
           const voteUrl = `https://www.senate.gov/legislative/LIS/roll_call_votes/vote${congress}${session}/vote_${congress}_${session}_${voteNum}.xml`;

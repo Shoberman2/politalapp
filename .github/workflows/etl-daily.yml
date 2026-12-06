@@ -55,11 +55,13 @@ jobs:
   etl:
     name: Run ETL Pipeline
     runs-on: ubuntu-latest
-    # Budget: extract/transform/load/enrich/stats run ~25m, then pre-warm takes
-    # its own 20m budget (ETL_PREWARM_BUDGET_MS) — ~45m of real work. At the old
-    # 45m ceiling there was zero slack, so roughly every other run was killed
-    # mid-pre-warm and reported "cancelled". 60m leaves genuine headroom.
-    timeout-minutes: 60
+    # Budget: etl/run.ts stops starting Congress.gov and AI work 50 minutes in
+    # (ETL_JOB_BUDGET_MINUTES), after writing votes and stats first. A request
+    # already running can finish past that (60 s per Congress.gov request, one
+    # pre-warm bill per worker), so the ceiling sits 25 minutes above it. At 60
+    # with no deadlines a slow Congress.gov got the run cancelled on
+    # 2026-12-05 and 12-06 before any vote was written.
+    timeout-minutes: 75
 
     steps:
       - name: Checkout repository
@@ -119,7 +121,8 @@ jobs:
   weekly-full-sync:
     name: Weekly Full Sync
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # Same script and deadlines as the daily run; same ceiling.
+    timeout-minutes: 75
     # Only run on Sundays
     if: github.event_name == 'schedule' && github.event.schedule == '0 6 * * 0'
 

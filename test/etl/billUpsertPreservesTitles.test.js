@@ -191,4 +191,45 @@ describe('upsertBills merges onto the stored row', () => {
     expect(result.errors[0]).toMatch(/untouched/i)
     expect(result.errors[0]).toContain('statement timeout')
   })
+
+  // REGRESSION (review of the votes-first ETL, 2026-12-06): PostgREST writes a
+  // batch with the union of its rows' columns and NULL where a row lacks one.
+  // A bill whose sponsor this run did not learn, batched with one whose
+  // sponsor it did, lost its stored sponsor.
+  it('never blanks a stored sponsor or stage because another bill in the batch carries one', async () => {
+    state.readBills = () => ({
+      data: [
+        { id: '119-hr-2', title: 'Stored Act', introduced_at: '2025-02-01', summary: null, crs_summary: null, policy_area: null,
+          sponsor_bioguide_id: 'B001234', sponsor_name: 'Stored Sponsor', sponsor_party: 'D', sponsor_state: 'GA', legislative_stage: 'committee' },
+      ],
+      error: null,
+    })
+    const sponsored = stubBill({ id: '119-hr-1', title: 'Sponsored Act', sponsor_bioguide_id: 'A000375', sponsor_name: 'Jodey Arrington', sponsor_party: 'R', sponsor_state: 'TX', legislative_stage: 'passed_one' })
+    const listOnly = stubBill({ id: '119-hr-2', title: 'Stored Act' })
+    const brandNew = stubBill({ id: '119-hr-3', title: 'Brand New Act' })
+
+    await load([sponsored, listOnly, brandNew])
+
+    const cols = state.selects.find((sel) => sel.table === 'bills').cols.split(',').map((c) => c.trim())
+    expect(cols).toEqual(expect.arrayContaining(['sponsor_bioguide_id', 'sponsor_name', 'sponsor_party', 'sponsor_state', 'legislative_stage']))
+
+    const rows = upsertedRows()
+    const keys = (r) => Object.keys(r).sort().join(',')
+    // Every row in the batch names the same columns, so nothing is filled with NULL behind our back.
+    expect(new Set(rows.map(keys)).size).toBe(1)
+    expect(rows.find((r) => r.id === '119-hr-1')).toMatchObject({ sponsor_name: 'Jodey Arrington', legislative_stage: 'passed_one' })
+    expect(rows.find((r) => r.id === '119-hr-2')).toMatchObject({
+      sponsor_bioguide_id: 'B001234', sponsor_name: 'Stored Sponsor', sponsor_party: 'D', sponsor_state: 'GA', legislative_stage: 'committee',
+    })
+    // A bill not stored yet has nothing to keep.
+    expect(rows.find((r) => r.id === '119-hr-3')).toMatchObject({ sponsor_name: null, legislative_stage: null })
+  })
+
+  it('leaves the sponsor columns out of a batch where no bill carries them', async () => {
+    await load([stubBill({ id: '119-hr-7' }), stubBill({ id: '119-hr-8' })])
+    for (const row of upsertedRows()) {
+      expect(row).not.toHaveProperty('sponsor_name')
+      expect(row).not.toHaveProperty('legislative_stage')
+    }
+  })
 })
