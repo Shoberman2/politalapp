@@ -131,6 +131,9 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           ETL_DAYS_BACK: ${{ github.event.inputs.days_back || '600' }}
           ETL_MAX_VOTES: ${{ github.event.inputs.max_votes || '15000' }}
+          # A 600-day window runs well past the daily run's 20-minute votes
+          # deadline and 65-minute watchdog; this job's own limit is 180.
+          ETL_TIME_LIMITS: 'off'
         run: |
           DAYS="${{ github.event.inputs.days_back || '600' }}"
           echo "Running procedural backfill: --days $DAYS --skip-enrich --skip-prewarm"

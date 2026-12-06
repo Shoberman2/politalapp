@@ -146,7 +146,9 @@ async function fetchCandidates(supabase: SupabaseClient, maxBills: number): Prom
 
 export async function preWarmBillExplanations(
   config: ETLConfig,
-  maxBills?: number
+  maxBills?: number,
+  /** Stop starting bills at this time (ms since epoch), even inside the budget. */
+  deadline: number = Number.POSITIVE_INFINITY
 ): Promise<PreWarmResult> {
   // Resolution order: explicit arg → ETL_PREWARM_MAX env → 300 (daily default).
   const effectiveMax =
@@ -159,6 +161,10 @@ export async function preWarmBillExplanations(
   const openaiApiKey = config.openaiApiKey || process.env.OPENAI_API_KEY;
   if (!openaiApiKey) {
     logger.warn('Pre-warm: OPENAI_API_KEY not set; skipping explanations');
+    return result;
+  }
+  if (Date.now() >= deadline) {
+    logger.warn('Pre-warm: no time left before the job limit; skipping');
     return result;
   }
 
@@ -178,7 +184,14 @@ export async function preWarmBillExplanations(
     return result;
   }
 
-  const budgetMs = parseInt(process.env.ETL_PREWARM_BUDGET_MS || '', 10) || DEFAULT_BUDGET_MS;
+  const budgetMs = Math.min(
+    parseInt(process.env.ETL_PREWARM_BUDGET_MS || '', 10) || DEFAULT_BUDGET_MS,
+    Math.max(0, deadline - Date.now())
+  );
+  if (budgetMs <= 0) {
+    logger.warn('Pre-warm: the job limit passed while reading candidates; skipping');
+    return result;
+  }
   const callsPerHour = parseInt(process.env.CONGRESS_CALLS_PER_HOUR || '', 10) || 2000;
   const spacingMs = Math.ceil((3_600_000 / callsPerHour) * API_CALLS_PER_BILL);
   const startedAt = Date.now();
@@ -203,6 +216,12 @@ export async function preWarmBillExplanations(
       const slot = Math.max(nextSlot, Date.now());
       nextSlot = slot + spacingMs;
       await sleep(slot - Date.now());
+      // The wait for this bill's slot can cross the budget; check again so no
+      // worker starts a bill after it.
+      if (Date.now() - startedAt > budgetMs) {
+        stop = true;
+        break;
+      }
 
       result.scanned++;
       try {

@@ -226,6 +226,66 @@ The pipeline runs automatically:
 
 Manual trigger available in GitHub Actions with custom parameters.
 
+**Daily run order and time limits** (`etl/run.ts`). The run is ordered by
+what the site needs most, and every step that waits on Congress.gov or the AI
+providers stops starting new work by a deadline:
+
+1. Extract and transform the roll calls in the window. The House may use the
+   first 60% of the 20-minute votes budget (`ETL_VOTES_BUDGET_MINUTES`,
+   `HOUSE_SHARE_OF_VOTES_BUDGET`); the Senate, read from senate.gov, always
+   gets the rest. No request starts and no failed request is retried after a
+   chamber's deadline; a roll call cut off halfway is dropped whole, and the
+   rest come with the next run.
+2. Write them: politicians, the bills they name, roll calls, member votes.
+3. Compute member and roll-call stats for those votes, then write
+   `last_successful_run`.
+4. List bills introduced or updated in the last 100 days and fetch their
+   details, then write them with routings and cosponsors. No new Congress.gov
+   request starts after 25 minutes (`ETL_INTRO_BILLS_BUDGET_MINUTES`), and a
+   failed request is not retried past it. Bills listed but not yet detailed
+   are written with list-only data; the CRS step fills them in later.
+5. CRS summaries, AI summaries, then explanation pre-warm (its own 20-minute
+   budget). None starts a new bill after the job deadline, 50 minutes after
+   the run began (`ETL_JOB_BUDGET_MINUTES`), and an AI summary request is not
+   retried past it.
+
+Each Congress.gov and senate.gov request gives up after 60 seconds
+(`CONGRESS_REQUEST_TIMEOUT_MS` in `utils.ts`, `SENATE_REQUEST_TIMEOUT_MS` in
+`extractHouseVotes.ts`), headers and body, instead of hanging until
+Cloudflare answers 502. So does each AI summary request
+(`AI_REQUEST_TIMEOUT_MS` in `enrichBillsWithAI.ts`). Work already running at
+a deadline can finish after it; 15 minutes after the job deadline
+(`WATCHDOG_GRACE_MINUTES`) the process ends itself with a log line, before
+the workflow's `timeout-minutes` (75). The `--enrich-only` and
+`--backfill-explanations` modes are long by design and have no watchdog.
+`ETL_TIME_LIMITS=off` turns every deadline and the watchdog off; the
+600-day procedural backfill (`etl-procedural-backfill.yml`, 180-minute
+limit) sets it. `retry()` asks again after its backoff wait, so no attempt
+starts after a deadline that passed during the wait.
+
+A roll call whose requests time out on every attempt counts as missing, the
+same as one the deadline cut off, and so does a senator lookup that runs out
+of time (without it Senate positions cannot be attributed).
+
+`last_successful_run` in `etl_metadata` is written right after the stats,
+when every roll call in the window was fetched and the votes and their stats
+were saved without errors. Nothing after it (bills, CRS, AI, pre-warm) can
+hold it back. A failed bills write or a vote fetch cut short by its deadline
+still fails the workflow; a cut-short fetch also leaves the marker where it
+was, so the site never calls a day complete while roll calls are missing.
+
+On 2026-12-05 and 12-06 Congress.gov hangs stretched the bill listing from 5
+minutes to 43 and both runs were cancelled at the old 60-minute limit. The
+votes they had already fetched were never written, because the write came
+after the bill listing.
+
+A batch of bills is upserted in groups that share the same columns
+(`groupByColumns` in `load.ts`). PostgREST fills a column a row lacks with
+NULL, so a bill without a sponsor this run used to lose its stored sponsor
+when it shared a batch with one that had one. A stage of `unknown` (no
+recognizable latest action) is written only for a new bill, never over a
+stored one.
+
 ## Database Schema
 
 ```sql

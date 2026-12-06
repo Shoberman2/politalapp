@@ -22,12 +22,12 @@
  */
 
 import { getCurrentCongress } from '../shared/congressCalendar.js';
-import type { ETLRunResult, ETLConfig } from './types.js';
+import type { ETLRunResult, ETLConfig, TransformedData, Bill } from './types.js';
 import type { LoadResult } from './types.js';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
-import { extractRecentVotes } from './extractHouseVotes.js';
+import { extractRecentVotes, type VoteExtractReport } from './extractHouseVotes.js';
 import { extractIntroducedBills } from './extractIntroducedBills.js';
 import { transformVoteData, validateTransformedData, getTransformStats } from './transform.js';
 import { loadToSupabase, checkTablesExist, getExistingCounts, mergeIntroducedBill } from './load.js';
@@ -115,6 +115,56 @@ export async function markLastSuccessfulRun(
   }
 }
 
+/**
+ * Minutes after the job deadline before the process ends itself. Work already
+ * running at the deadline (a request, a pre-warm bill, a write) finishes in
+ * this time; anything still running after it is stopped here, with a log
+ * line, rather than by GitHub's cancel at timeout-minutes.
+ */
+export const WATCHDOG_GRACE_MINUTES = 15;
+
+/**
+ * ETL_TIME_LIMITS=off turns every deadline and the watchdog off. For runs
+ * whose own workflow limit is hours, like the 600-day procedural backfill.
+ */
+export function timeLimitsOn(): boolean {
+  return process.env.ETL_TIME_LIMITS !== 'off';
+}
+
+/** A positive number of minutes from the environment, else the default. */
+function minutesFromEnv(name: string, fallback: number): number {
+  const value = Number(process.env[name]);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+/** Validation errors are reported, not fatal: the valid rows still load. */
+function reportValidation(data: TransformedData, result: ETLRunResult): void {
+  const validationErrors = validateTransformedData(data);
+  if (validationErrors.length > 0) {
+    logger.error('Validation errors found:', validationErrors);
+    result.errors.push(...validationErrors);
+  }
+}
+
+/**
+ * The run's total across the votes load and the introduced-bills load. Bill
+ * counts are upserts: a bill both feeds produce is written twice.
+ */
+export function combineLoadResults(votes: LoadResult, bills: LoadResult): LoadResult {
+  return {
+    politiciansUpserted: votes.politiciansUpserted + bills.politiciansUpserted,
+    billsUpserted: votes.billsUpserted + bills.billsUpserted,
+    rollCallsUpserted: votes.rollCallsUpserted + bills.rollCallsUpserted,
+    votesInserted: votes.votesInserted + bills.votesInserted,
+    billCommitteeRoutingsUpserted:
+      (votes.billCommitteeRoutingsUpserted ?? 0) + (bills.billCommitteeRoutingsUpserted ?? 0),
+    billCosponsorsUpserted: (votes.billCosponsorsUpserted ?? 0) + (bills.billCosponsorsUpserted ?? 0),
+    unknownCommitteeCodesLogged:
+      (votes.unknownCommitteeCodesLogged ?? 0) + (bills.unknownCommitteeCodesLogged ?? 0),
+    errors: [...votes.errors, ...bills.errors],
+  };
+}
+
 // =============================================================================
 // MAIN ETL PIPELINE
 // =============================================================================
@@ -185,12 +235,36 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
       return result;
     }
 
+    // Time limits. GitHub kills the daily job at 60 minutes
+    // (timeout-minutes in .github/workflows/etl-daily.yml). Every phase that
+    // waits on Congress.gov stops starting new work by these deadlines, so a
+    // slow Congress.gov shortens the run instead of killing it. On 2026-12-05
+    // and 12-06 a failing Congress.gov stretched the bill listing from 5
+    // minutes to 43; both runs were cancelled before any vote was written.
+    const jobDeadline = timeLimitsOn()
+      ? startTime.getTime() + minutesFromEnv('ETL_JOB_BUDGET_MINUTES', 50) * 60_000
+      : Number.POSITIVE_INFINITY;
+
     // ===========================================
     // EXTRACT PHASE
     // ===========================================
     logger.info('=== EXTRACT PHASE ===');
-    const extractedData = await extractRecentVotes(config, startTime);
+    const votesDeadline = timeLimitsOn()
+      ? Math.min(startTime.getTime() + minutesFromEnv('ETL_VOTES_BUDGET_MINUTES', 20) * 60_000, jobDeadline)
+      : Number.POSITIVE_INFINITY;
+    const votesReport: VoteExtractReport = { skippedForTime: 0, cutShort: [] };
+    const extractedData = await extractRecentVotes(config, startTime, votesDeadline, votesReport);
     result.extractedVotes = extractedData.length;
+    // What was fetched still loads. A cut-short fetch fails the run and keeps
+    // the freshness marker where it was: the site must not call the day
+    // complete while some of its roll calls are missing.
+    const votesComplete = votesReport.cutShort.length === 0;
+    if (!votesComplete) {
+      result.errors.push(
+        `Votes: time limit reached in ${votesReport.cutShort.join(', ')}; ` +
+        `${votesReport.skippedForTime} roll calls wait for the next run`
+      );
+    }
 
     if (extractedData.length === 0) {
       logger.warn('No vote events in window — continuing with introduced-bills phase');
@@ -203,65 +277,16 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
     // ===========================================
     logger.info('=== TRANSFORM PHASE ===');
     const transformedData = transformVoteData(extractedData, config);
+    reportValidation(transformedData, result);
+    logger.info('Transform statistics', getTransformStats(transformedData));
 
     // ===========================================
-    // INTRODUCED BILLS PHASE
+    // LOAD PHASE (votes)
     // ===========================================
-    // Runs every ETL execution — see extractIntroducedBills.ts. Bills are
-    // merged into transformedData.bills so they flow through the same
-    // validate/load/enrich/prewarm pipeline as vote-derived bills. A failure
-    // here must not break the vote pipeline, so it's fully isolated.
-    logger.info('=== INTRODUCED BILLS PHASE ===');
-    try {
-      const intro = await extractIntroducedBills(config, { congress: getCurrentCongress(startTime) });
-      for (const bill of intro.bills) {
-        const existing = transformedData.bills.get(bill.id);
-        if (existing) {
-          // Vote-derived bill already present; merge sponsor + stage onto it
-          // and let the feed's real title replace the vote-feed stub.
-          transformedData.bills.set(bill.id, mergeIntroducedBill(existing, bill));
-        } else {
-          transformedData.bills.set(bill.id, bill);
-        }
-      }
-      // Attach routings/cosponsors/unknown codes to the transformed payload.
-      // load.ts persists them in strict order (after bills upsert) per FK requirement.
-      transformedData.billCommitteeRoutings = intro.routings;
-      transformedData.billCosponsors = intro.cosponsors;
-      transformedData.unknownCommitteeCodes = intro.unknownCommitteeCodes;
-
-      logger.info('Introduced bills merged', intro.stats);
-      if (intro.stats.errors.length > 0) {
-        result.errors.push(...intro.stats.errors.slice(0, 5));
-      }
-    } catch (introError) {
-      const message = introError instanceof Error ? introError.message : String(introError);
-      logger.warn('Introduced-bills phase failed, continuing', message);
-      result.errors.push(`Introduced bills: ${message}`);
-    }
-
-    result.transformedRecords = {
-      politicians: transformedData.politicians.size,
-      bills: transformedData.bills.size,
-      votes: transformedData.votes.length,
-    };
-
-    // Validate transformed data
-    const validationErrors = validateTransformedData(transformedData);
-    if (validationErrors.length > 0) {
-      logger.error('Validation errors found:', validationErrors);
-      result.errors.push(...validationErrors);
-      // Continue with valid data
-    }
-
-    // Log stats
-    const stats = getTransformStats(transformedData);
-    logger.info('Transform statistics', stats);
-
-    // ===========================================
-    // LOAD PHASE
-    // ===========================================
-    logger.info('=== LOAD PHASE ===');
+    // The day's roll calls are written first. They take minutes to fetch and
+    // are what the site exists to show, so nothing that waits on the
+    // Congress.gov bill listing runs ahead of them.
+    logger.info('=== LOAD PHASE (votes) ===');
     const loadResult = await loadToSupabase(transformedData, config);
     result.loadResult = loadResult;
     result.errors.push(...loadResult.errors);
@@ -273,43 +298,12 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
     });
 
     // ===========================================
-    // CRS SUMMARY PHASE
-    // ===========================================
-    logger.info('=== CRS SUMMARY PHASE ===');
-    try {
-      const crsResult = await fetchCRSSummaries(config);
-      logger.info('CRS summaries complete', crsResult);
-      if (crsResult.errors.length > 0) {
-        result.errors.push(...crsResult.errors.slice(0, 5));
-      }
-    } catch (crsError) {
-      logger.warn('CRS summary phase failed, continuing', crsError);
-    }
-
-    // ===========================================
-    // ENRICH PHASE (Optional - AI summaries)
-    // ===========================================
-    if (!options.skipEnrich) {
-      logger.info('=== ENRICH PHASE ===');
-      const enrichResult = await enrichBillsWithSummaries(config);
-      logger.info('Enrichment complete', enrichResult);
-
-      if (enrichResult.errors.length > 0) {
-        result.errors.push(...enrichResult.errors.slice(0, 5));
-      }
-    } else {
-      logger.info('Skipping AI enrichment (--skip-enrich flag)');
-    }
-
-    // ===========================================
     // COMPUTE STATS PHASE
     // ===========================================
-    // Runs BEFORE pre-warm. Stats close out the data we just loaded — without
-    // them every fresh roll call reads as tally-less on the site — whereas
-    // pre-warm is optional AI cache-filling. Pre-warm used to run first and
-    // consume whatever time was left, so on any day the job hit its
-    // timeout-minutes ceiling it was killed mid-pre-warm and stats never ran at
-    // all, leaving roll_call_stats stuck at the last lucky run.
+    // Right after the votes it summarizes: without stats every fresh roll call
+    // reads as tally-less on the site. It used to run after the bills, CRS,
+    // enrich and pre-warm phases, so on any day the job hit its time limit
+    // stats never ran and roll_call_stats stayed at the last lucky run.
     logger.info('=== COMPUTE STATS PHASE ===');
     let statsResult: ComputeStatsResult | null = null;
     try {
@@ -334,6 +328,135 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
       logger.warn('Stats computation failed', statsError);
     }
 
+    // The freshness marker is written as soon as the votes and their stats
+    // are in: the bills, CRS, AI and pre-warm phases after this can take the
+    // rest of the hour, and the site's "updated" time is about the votes.
+    let markerFailed = false;
+    if (votesComplete && shouldMarkSuccessfulRun(loadResult, statsResult, config)) {
+      const markedAt = new Date();
+      try {
+        await markLastSuccessfulRun(config, markedAt);
+        logger.info('ETL metadata updated', { last_successful_run: markedAt.toISOString() });
+      } catch (metadataError) {
+        const message = metadataError instanceof Error ? metadataError.message : String(metadataError);
+        markerFailed = true;
+        result.errors.push(message);
+        logger.error('ETL metadata update failed', metadataError);
+      }
+    } else if (!config.dryRun) {
+      logger.warn('Skipping last_successful_run update: the votes were cut short or the votes load or stats had errors', {
+        votesCutShort: votesReport.cutShort,
+        loadErrors: loadResult.errors.length,
+        statsErrors: statsResult?.errors.length ?? 0,
+      });
+    }
+
+    // ===========================================
+    // INTRODUCED BILLS PHASE
+    // ===========================================
+    // Runs every ETL execution — see extractIntroducedBills.ts. A bill the vote
+    // feed also produced is merged (sponsor, stage, real title) and written
+    // again; the loader keeps any stored title and dates (mergeBillRow). A
+    // failure here must not break the vote pipeline, so it's fully isolated.
+    logger.info('=== INTRODUCED BILLS PHASE ===');
+    let introPayload: TransformedData | null = null;
+    try {
+      const introDeadline = timeLimitsOn()
+        ? Math.min(Date.now() + minutesFromEnv('ETL_INTRO_BILLS_BUDGET_MINUTES', 25) * 60_000, jobDeadline)
+        : Number.POSITIVE_INFINITY;
+      const intro = await extractIntroducedBills(config, {
+        congress: getCurrentCongress(startTime),
+        deadline: introDeadline,
+      });
+      const introBills = new Map<string, Bill>();
+      for (const bill of intro.bills) {
+        const existing = transformedData.bills.get(bill.id);
+        // Vote-derived bill already present; merge sponsor + stage onto it
+        // and let the feed's real title replace the vote-feed stub.
+        const merged = existing ? mergeIntroducedBill(existing, bill) : bill;
+        introBills.set(bill.id, merged);
+        transformedData.bills.set(bill.id, merged);
+      }
+      // load.ts persists routings/cosponsors after the bills upsert (FK order).
+      introPayload = {
+        politicians: new Map(),
+        bills: introBills,
+        rollCalls: new Map(),
+        votes: [],
+        billCommitteeRoutings: intro.routings,
+        billCosponsors: intro.cosponsors,
+        unknownCommitteeCodes: intro.unknownCommitteeCodes,
+      };
+
+      logger.info('Introduced bills merged', intro.stats);
+      if (intro.stats.errors.length > 0) {
+        result.errors.push(...intro.stats.errors.slice(0, 5));
+      }
+    } catch (introError) {
+      const message = introError instanceof Error ? introError.message : String(introError);
+      logger.warn('Introduced-bills phase failed, continuing', message);
+      result.errors.push(`Introduced bills: ${message}`);
+    }
+
+    result.transformedRecords = {
+      politicians: transformedData.politicians.size,
+      bills: transformedData.bills.size,
+      votes: transformedData.votes.length,
+    };
+
+    // The bills load is reported like the votes load, but it cannot stop the
+    // run or the freshness marker: the votes and stats are already saved.
+    let billsLoadErrors = 0;
+    if (introPayload) {
+      reportValidation(introPayload, result);
+      logger.info('=== LOAD PHASE (bills) ===');
+      try {
+        const billsLoad = await loadToSupabase(introPayload, config);
+        billsLoadErrors = billsLoad.errors.length;
+        result.loadResult = combineLoadResults(loadResult, billsLoad);
+        result.errors.push(...billsLoad.errors);
+        logger.info('Load complete', {
+          billsUpserted: billsLoad.billsUpserted,
+          routingsUpserted: billsLoad.billCommitteeRoutingsUpserted ?? 0,
+          cosponsorsUpserted: billsLoad.billCosponsorsUpserted ?? 0,
+        });
+      } catch (billsLoadError) {
+        const message = billsLoadError instanceof Error ? billsLoadError.message : String(billsLoadError);
+        billsLoadErrors = 1;
+        result.errors.push(`Bills load: ${message}`);
+        logger.error('Bills load failed, continuing', billsLoadError);
+      }
+    }
+
+    // ===========================================
+    // CRS SUMMARY PHASE
+    // ===========================================
+    logger.info('=== CRS SUMMARY PHASE ===');
+    try {
+      const crsResult = await fetchCRSSummaries(config, undefined, jobDeadline);
+      logger.info('CRS summaries complete', crsResult);
+      if (crsResult.errors.length > 0) {
+        result.errors.push(...crsResult.errors.slice(0, 5));
+      }
+    } catch (crsError) {
+      logger.warn('CRS summary phase failed, continuing', crsError);
+    }
+
+    // ===========================================
+    // ENRICH PHASE (Optional - AI summaries)
+    // ===========================================
+    if (!options.skipEnrich) {
+      logger.info('=== ENRICH PHASE ===');
+      const enrichResult = await enrichBillsWithSummaries(config, undefined, jobDeadline);
+      logger.info('Enrichment complete', enrichResult);
+
+      if (enrichResult.errors.length > 0) {
+        result.errors.push(...enrichResult.errors.slice(0, 5));
+      }
+    } else {
+      logger.info('Skipping AI enrichment (--skip-enrich flag)');
+    }
+
     // ===========================================
     // PRE-WARM PHASE (Long-form bill_explanations)
     // ===========================================
@@ -342,7 +465,7 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
     if (!options.skipPrewarm) {
       logger.info('=== PRE-WARM PHASE ===');
       try {
-        const prewarmResult = await preWarmBillExplanations(config);
+        const prewarmResult = await preWarmBillExplanations(config, undefined, jobDeadline);
         logger.info('Pre-warm complete', prewarmResult);
         if (prewarmResult.errors.length > 0) {
           result.errors.push(...prewarmResult.errors.slice(0, 5));
@@ -358,26 +481,14 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
     // FINAL SUMMARY
     // ===========================================
     result.endTime = new Date();
-    result.success = loadResult.errors.length === 0 && (statsResult?.errors.length ?? 0) === 0;
-
-    if (shouldMarkSuccessfulRun(loadResult, statsResult, config)) {
-      try {
-        await markLastSuccessfulRun(config, result.endTime);
-        logger.info('ETL metadata updated', {
-          last_successful_run: result.endTime.toISOString(),
-        });
-      } catch (metadataError) {
-        const message = metadataError instanceof Error ? metadataError.message : String(metadataError);
-        result.errors.push(message);
-        result.success = false;
-        logger.error('ETL metadata update failed', metadataError);
-      }
-    } else if (!config.dryRun) {
-      logger.warn('Skipping last_successful_run update because critical ETL errors occurred', {
-        loadErrors: loadResult.errors.length,
-        statsErrors: statsResult?.errors.length ?? 0,
-      });
-    }
+    // The exit status reports every load and a cut-short vote fetch; the
+    // freshness marker (written after the stats) needed only the votes.
+    result.success =
+      votesComplete &&
+      !markerFailed &&
+      loadResult.errors.length === 0 &&
+      billsLoadErrors === 0 &&
+      (statsResult?.errors.length ?? 0) === 0;
 
     const duration = (result.endTime.getTime() - result.startTime.getTime()) / 1000;
     logger.info('=== ETL PIPELINE COMPLETE ===', {
@@ -386,9 +497,9 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
       extractedVotes: result.extractedVotes,
       transformedRecords: result.transformedRecords,
       loadedRecords: {
-        politicians: loadResult.politiciansUpserted,
-        bills: loadResult.billsUpserted,
-        votes: loadResult.votesInserted,
+        politicians: (result.loadResult ?? loadResult).politiciansUpserted,
+        bills: (result.loadResult ?? loadResult).billsUpserted,
+        votes: (result.loadResult ?? loadResult).votesInserted,
       },
       errorCount: result.errors.length,
     });
@@ -431,6 +542,17 @@ async function main(): Promise<void> {
     days: options.days,
     verbose: options.verbose,
   });
+
+  // The daily run ends itself shortly after its deadline (see
+  // WATCHDOG_GRACE_MINUTES), so GitHub never cancels it mid-write. The
+  // AI-only and explanation-backfill modes are long by design and have none.
+  if (!options.enrichOnly && !options.backfillExplanations && timeLimitsOn()) {
+    const limitMinutes = minutesFromEnv('ETL_JOB_BUDGET_MINUTES', 50) + WATCHDOG_GRACE_MINUTES;
+    setTimeout(() => {
+      console.error(`\n✗ ETL pipeline still running ${limitMinutes} minutes in; stopping it before the workflow limit`);
+      process.exit(1);
+    }, limitMinutes * 60_000).unref();
+  }
 
   try {
     const result = await runETLPipeline(options);

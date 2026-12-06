@@ -191,4 +191,74 @@ describe('upsertBills merges onto the stored row', () => {
     expect(result.errors[0]).toMatch(/untouched/i)
     expect(result.errors[0]).toContain('statement timeout')
   })
+
+  // REGRESSION (review of the votes-first ETL, 2026-12-06): PostgREST writes a
+  // batch with the union of its rows' columns and NULL where a row lacks one.
+  // A bill whose sponsor this run did not learn, batched with one whose
+  // sponsor it did, lost its stored sponsor. Filling the gap from the stored
+  // row would write back a stale value if the sponsor backfill ran in between,
+  // so such a bill is upserted without naming those columns at all.
+  it('never blanks a stored sponsor or stage because another bill in the batch carries one', async () => {
+    state.readBills = () => ({
+      data: [
+        { id: '119-hr-2', title: 'Stored Act', introduced_at: '2025-02-01', summary: null, crs_summary: null, policy_area: null,
+          sponsor_bioguide_id: null, sponsor_name: null, sponsor_party: null, sponsor_state: null, legislative_stage: 'committee' },
+      ],
+      error: null,
+    })
+    const sponsored = stubBill({ id: '119-hr-1', title: 'Sponsored Act', sponsor_bioguide_id: 'A000375', sponsor_name: 'Jodey Arrington', sponsor_party: 'R', sponsor_state: 'TX', legislative_stage: 'passed_one' })
+    const listOnly = stubBill({ id: '119-hr-2', title: 'Stored Act' })
+    const brandNew = stubBill({ id: '119-hr-3', title: 'Brand New Act' })
+
+    await load([sponsored, listOnly, brandNew])
+
+    const keys = (r) => Object.keys(r).sort().join(',')
+    const upserts = billUpserts().filter((u) => !u.opts.ignoreDuplicates)
+    // Each upsert names one set of columns, so nothing is filled with NULL behind our back.
+    for (const u of upserts) expect(new Set(u.rows.map(keys)).size).toBe(1)
+    expect(upserts).toHaveLength(2)
+
+    const rows = upsertedRows()
+    expect(rows.find((r) => r.id === '119-hr-1')).toMatchObject({ sponsor_name: 'Jodey Arrington', legislative_stage: 'passed_one' })
+    // The bills this run knows no sponsor for never name the columns: the
+    // stored values stay, including one another job wrote after our read.
+    for (const id of ['119-hr-2', '119-hr-3']) {
+      const row = rows.find((r) => r.id === id)
+      for (const column of ['sponsor_bioguide_id', 'sponsor_name', 'sponsor_party', 'sponsor_state', 'legislative_stage']) {
+        expect(row).not.toHaveProperty(column)
+      }
+    }
+  })
+
+  it('a stage of unknown never replaces a known stored stage, and is still written for a new bill', async () => {
+    state.readBills = () => ({
+      data: [
+        { id: '119-hr-4', title: 'Enacted Act', introduced_at: '2025-02-01', summary: null, crs_summary: null, policy_area: null,
+          legislative_stage: 'enacted' },
+        // Read with no stage; the sponsor backfill may write one before our upsert lands.
+        { id: '119-hr-6', title: 'Stageless Act', introduced_at: '2025-02-01', summary: null, crs_summary: null, policy_area: null,
+          legislative_stage: null },
+      ],
+      error: null,
+    })
+
+    await load([
+      stubBill({ id: '119-hr-4', title: 'Enacted Act', legislative_stage: 'unknown' }),
+      stubBill({ id: '119-hr-5', title: 'New Act', legislative_stage: 'unknown' }),
+      stubBill({ id: '119-hr-6', title: 'Stageless Act', legislative_stage: 'unknown' }),
+    ])
+
+    const rows = upsertedRows()
+    expect(rows.find((r) => r.id === '119-hr-4')).not.toHaveProperty('legislative_stage')
+    expect(rows.find((r) => r.id === '119-hr-6')).not.toHaveProperty('legislative_stage')
+    expect(rows.find((r) => r.id === '119-hr-5')).toMatchObject({ legislative_stage: 'unknown' })
+  })
+
+  it('leaves the sponsor columns out of a batch where no bill carries them', async () => {
+    await load([stubBill({ id: '119-hr-7' }), stubBill({ id: '119-hr-8' })])
+    for (const row of upsertedRows()) {
+      expect(row).not.toHaveProperty('sponsor_name')
+      expect(row).not.toHaveProperty('legislative_stage')
+    }
+  })
 })
