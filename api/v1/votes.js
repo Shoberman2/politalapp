@@ -3,6 +3,7 @@ import { supabaseAdmin } from '../_lib/supabase.js'
 import { handleCors, paginatedResponse, errorResponse, parsePagination, nodeHandler } from '../_lib/response.js'
 import { logUsage } from '../_lib/usage.js'
 import { getDataUpdatedAt } from '../_lib/etlMeta.js'
+import { billsForRollCalls, rollCallIdsForVotes } from '../_lib/rollCallBills.js'
 
 async function route(req) {
   const cors = handleCors(req)
@@ -36,9 +37,36 @@ async function route(req) {
     return errorResponse('Failed to fetch votes', 500, 'QUERY_ERROR')
   }
 
+  let rows
+  try {
+    rows = await withRollCallBills(data || [])
+  } catch {
+    logUsage(auth.key, '/v1/votes', 'GET', 500, Date.now() - start)
+    return errorResponse('Failed to fetch votes', 500, 'QUERY_ERROR')
+  }
+
   logUsage(auth.key, '/v1/votes', 'GET', 200, Date.now() - start)
 
-  return paginatedResponse(data, offset, limit, count || 0, { data_updated_at: await getDataUpdatedAt() })
+  return paginatedResponse(rows, offset, limit, count || 0, { data_updated_at: await getDataUpdatedAt() })
+}
+
+// The view joins each member's vote to its own bill_id, which is often empty
+// when the roll call names a bill. Add the roll call id and fill the bill
+// columns the row already has from the roll call's bill.
+export async function withRollCallBills(rows) {
+  const missingIds = rows.filter((r) => r.roll_call_id == null).map((r) => r.id)
+  const rollCallOf = missingIds.length ? await rollCallIdsForVotes(missingIds) : new Map()
+  const withIds = rows.map((r) => (r.roll_call_id == null ? { ...r, roll_call_id: rollCallOf.get(r.id) ?? null } : r))
+  const bills = await billsForRollCalls(withIds.filter((r) => !r.bill_id).map((r) => r.roll_call_id))
+  return withIds.map((r) => {
+    const rc = r.bill_id ? null : bills.get(r.roll_call_id)
+    if (!rc) return r
+    const b = rc.bill || {}
+    const filled = { ...r, bill_id: rc.bill_id }
+    const columns = { bill_title: b.title, bill_summary: b.summary, bill_crs_summary: b.crs_summary, bill_policy_area: b.policy_area, bill_source_url: b.source_url }
+    for (const [key, value] of Object.entries(columns)) if (key in r) filled[key] = value ?? null
+    return filled
+  })
 }
 
 export default nodeHandler(route)

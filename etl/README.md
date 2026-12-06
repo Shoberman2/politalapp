@@ -286,6 +286,13 @@ when it shared a batch with one that had one. A stage of `unknown` (no
 recognizable latest action) is written only for a new bill, never over a
 stored one.
 
+Votes are insert-only, so a member's vote keeps the `bill_id` it was first
+loaded with, while its roll call can name the bill on a later run. After the
+votes load, `fillVoteBillIds` in `load.ts` copies each roll call's stored bill onto
+its votes that have none (never over a vote's own bill). A failure there is
+logged as a warning, because the API and `/mcp` already read the roll call's
+bill.
+
 ## Database Schema
 
 ```sql

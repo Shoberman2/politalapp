@@ -116,6 +116,14 @@ export async function loadToSupabase(
   result.votesInserted = voteResult.count;
   result.errors.push(...voteResult.errors);
 
+  // Votes are insert-only, so a vote keeps the bill_id it was first loaded
+  // with. When a roll call names its bill only on a later run, copy that bill
+  // onto the roll call's votes that have none. The API and /mcp already read
+  // the roll call's bill, so a failure here is a warning, not a failed run.
+  const linkResult = await fillVoteBillIds(supabase, Array.from(data.rollCalls.values()));
+  if (linkResult.count > 0) logger.info(`Linked ${linkResult.count} votes to their roll call's bill`);
+  for (const message of linkResult.errors) logger.warn(message);
+
   // Bill enrichment (sponsor/routings/cosponsors) — strict order per eng-review D19.
   // bills upsert above must complete BEFORE we touch routings or cosponsors,
   // because both FK back to bills(id). The sequential awaits enforce this.
@@ -447,6 +455,65 @@ async function upsertRollCalls(
       const message = error instanceof Error ? error.message : String(error);
       result.errors.push(`Roll calls batch error: ${message}`);
       logger.error('Roll calls batch error', error);
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Sets bill_id on the votes of this run's roll calls, only where the vote has
+ * none. The bill comes from the stored roll_calls row, not this run's copy:
+ * if this run's roll-call upsert failed, its bill was never saved and must
+ * not reach the votes. Never overwrites a vote's existing bill. Runs that
+ * write roll_calls share the etl-pipeline concurrency group, so a roll
+ * call's bill cannot change between the read and the update.
+ */
+export async function fillVoteBillIds(
+  supabase: SupabaseClient,
+  rollCalls: RollCall[]
+): Promise<LoadOperationResult> {
+  const result: LoadOperationResult = { count: 0, errors: [] };
+  // Every roll call in the run: the stored row decides whether it has a bill,
+  // even when this run's copy arrived without one.
+  const ids = [...new Set(rollCalls.map((r) => r.id))];
+  if (ids.length === 0) return result;
+
+  const byBill = new Map<string, string[]>();
+  for (const batch of chunk(ids, 100)) {
+    try {
+      const { data, error } = await supabase
+        .from('roll_calls')
+        .select('id, bill_id')
+        .in('id', batch)
+        .not('bill_id', 'is', null);
+      if (error) {
+        result.errors.push(`Vote bill links: reading roll calls: ${error.message}`);
+        continue;
+      }
+      for (const rc of (data ?? []) as { id: string; bill_id: string | null }[]) {
+        if (rc.bill_id) byBill.set(rc.bill_id, [...(byBill.get(rc.bill_id) ?? []), rc.id]);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      result.errors.push(`Vote bill links: reading roll calls: ${message}`);
+    }
+  }
+
+  for (const [billId, rollCallIds] of byBill) {
+    for (const batch of chunk(rollCallIds, 100)) {
+      try {
+        const { count, error } = await supabase
+          .from('votes')
+          .update({ bill_id: billId }, { count: 'exact' })
+          .in('roll_call_id', batch)
+          .is('bill_id', null);
+        if (error) result.errors.push(`Vote bill links for ${billId}: ${error.message}`);
+        else result.count += count ?? 0;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        result.errors.push(`Vote bill links for ${billId}: ${message}`);
+      }
     }
   }
 
