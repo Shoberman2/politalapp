@@ -182,3 +182,170 @@ enum BillsParty {
         }
     }
 }
+
+// MARK: - Bill detail
+
+struct BillProgressStop: Identifiable, Equatable {
+    let label: String
+    let reached: Bool
+    var id: String { label }
+}
+
+struct BillProgressTrack: View {
+    let stops: [BillProgressStop]
+    @Environment(\.theme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+        layout {
+            ForEach(stops) { stop in
+                VStack(alignment: .leading, spacing: 8) {
+                    Capsule().fill(stop.reached ? theme.accent : theme.dim).frame(height: 6)
+                    Text(stop.label).plainType(.meta)
+                        .foregroundStyle(stop.reached ? theme.ink : theme.ink3)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(stop.label), \(stop.reached ? "reached" : "not recorded")")
+            }
+        }
+    }
+}
+
+extension BillPage {
+    static func timeline(_ actions: [BillsCongressGov.Action]) -> [BillsCongressGov.Action] {
+        var seen = Set<String>()
+        return actions.filter { action in
+            guard let text = action.text?.trimmed, !text.isEmpty else { return false }
+            let normalized = text.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            return seen.insert("\(action.actionDate ?? "")|\(normalized)").inserted
+        }
+    }
+
+    static func readableName(_ raw: String) -> String {
+        let name = raw.replacingOccurrences(of: #"^(Rep\.|Sen\.)\s*|\s*\[[^\]]+\]\s*$"#,
+                                            with: "", options: .regularExpression).trimmed
+        let parts = name.components(separatedBy: ",").map(\.trimmed)
+        guard parts.count >= 2, !parts[1].isEmpty else { return name }
+        return ([parts[1], parts[0]] + parts.dropFirst(2)).joined(separator: " ")
+    }
+
+    static func personName(_ person: BillsCongressGov.Person) -> String {
+        if let first = person.firstName, let last = person.lastName { return "\(first) \(last)" }
+        return readableName(person.displayName)
+    }
+
+    static func status(latestAction: String?, stage: String?, actions: [BillsCongressGov.Action]) -> BillsStatus {
+        let stored = BillsStatus(stage: stage)
+        let latest = BillsStatus(latestAction: latestAction)
+        let history = actions.compactMap(\.text).map { BillsStatus(latestAction: $0) }
+        if latest == .law || history.contains(.law) { return .law }
+        // The stored "enacted" stage also covers presentment before a signature.
+        if latestAction?.localizedCaseInsensitiveContains("presented to president") == true { return .both }
+        if stored == .law { return .law }
+        if stored == .failed { return .failed }
+        if stored == .both || latest == .both { return .both }
+        if latest == .passedHouse || latest == .passedSenate { return latest }
+        // Referral to the second chamber does not undo passage in the first.
+        if let passage = history.first(where: { $0 == .passedHouse || $0 == .passedSenate }) { return passage }
+        if stored == .passedOne || stored == .floor { return stored }
+        return latest == .progress ? stored : latest
+    }
+
+    var statusWord: String {
+        switch status {
+        case .law: "Became law"
+        case .both: "Passed both chambers"
+        case .passedHouse: "Passed the House"
+        case .passedSenate: "Passed the Senate"
+        case .passedOne: "Passed one chamber"
+        case .committee: "In committee"
+        case .introduced: "Introduced"
+        case .floor: "Awaiting a floor vote"
+        case .failed: "Failed"
+        case .progress: "In progress"
+        }
+    }
+
+    private var singleChamber: Bool { ["hres", "sres"].contains(key.type) }
+    private var needsPresident: Bool {
+        !singleChamber && !["hconres", "sconres"].contains(key.type)
+            && !title.localizedCaseInsensitiveContains("amendment to the Constitution")
+    }
+
+    var statusDetail: String {
+        guard key.congress >= FloorWeb.currentCongress() else { return key.display }
+        let next: String?
+        switch status {
+        case .passedHouse where !singleChamber: next = "Senate is next"
+        case .passedSenate where !singleChamber: next = "House is next"
+        case .both where needsPresident: next = "President is next"
+        default: next = nil
+        }
+        return [next, key.display].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    var stops: [BillProgressStop] {
+        var result = [BillProgressStop(label: "Introduced", reached: true)]
+        let chambers: [Chamber] = key.chamber == .house ? [.house, .senate] : [.senate, .house]
+        for chamber in chambers where !singleChamber || chamber == key.chamber {
+            let passed = chamber == .house ? BillsStatus.passedHouse : .passedSenate
+            let reached = status == .law || status == .both || status == passed
+                || actions.contains { BillsStatus(latestAction: $0.text) == passed }
+            result.append(.init(label: chamber.label, reached: reached))
+        }
+        if needsPresident {
+            result.append(.init(label: "President", reached: status == .law || actions.contains {
+                $0.text?.localizedCaseInsensitiveContains("presented to president") == true
+            }))
+        }
+        return result
+    }
+
+    var cosponsorSummary: String {
+        let counts = Dictionary(grouping: cosponsors) { Party(raw: $0.party) }.mapValues(\.count)
+        let totals = [Party.republican, .democrat, .independent, .unknown].compactMap { party -> String? in
+            guard let count = counts[party] else { return nil }
+            if party == .unknown { return "\(count) party unlisted" }
+            return "\(count) \(party.label)\(count == 1 ? "" : "s")"
+        }
+        let count = cosponsors.count
+        let label = cosponsorsPartial ? "listed cosponsors" : (count == 1 ? "cosponsor" : "cosponsors")
+        return "\(count) \(label): \(totals.joined(separator: ", "))"
+    }
+}
+
+extension PlainEnglishExplanation {
+    var billSourceDescription: String {
+        let description: String
+        switch source?.kind {
+        case "crs-summary": description = "the official Congressional Research Service summary"
+        case "bill-text-partial": description = "the outline and opening of the bill’s official text"
+        case "bill-text": description = "the bill’s official text"
+        default: description = "official records"
+        }
+        let details = [source?.label, BillsFormat.date(source?.date)].compactMap { $0 }.filter { !$0.isEmpty }
+        return details.isEmpty ? description : "\(description) (\(details.joined(separator: ", ")))"
+    }
+}
+
+extension BillDetailModel.Tally {
+    var isPassage: Bool {
+        let text = question?.lowercased() ?? ""
+        return text.contains("on passage") || text.contains("suspend the rules and pass")
+    }
+
+    var rollLabel: String {
+        RollCallMeta(id: id).map { "Roll call \($0.number)" } ?? "Roll call"
+    }
+
+    var linkLabel: String { voteLabel == rollLabel ? rollLabel : "\(voteLabel) · \(rollLabel)" }
+
+    var voteLabel: String {
+        guard let text = question?.trimmed, !text.isEmpty else { return rollLabel }
+        return text
+    }
+}

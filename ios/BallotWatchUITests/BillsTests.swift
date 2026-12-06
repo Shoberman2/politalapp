@@ -24,6 +24,11 @@ final class BillsTests: SmokeTestCase {
         capture("07-bills-search")
 
         results.tap()
+        let explanation = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier IN %@", ["billExplanation", "billExplanationLoading"])
+        ).firstMatch
+        XCTAssertTrue(explanation.waitForExistence(timeout: 20), "Bill explanation or loading skeleton missing on arrival")
+        XCTAssertTrue(explanation.frame.intersects(app.frame), "Explanation is below the initial viewport")
         capture("08-bill-detail")
     }
 
