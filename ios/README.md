@@ -117,7 +117,12 @@ BallotWatch/
   current Congress from Congress.gov's live bill list. If that list fails, or
   its first page takes more than 5 seconds (`BillsCongressGov.listTimeout`;
   the other `BillsCongressGov` requests wait 20), the tab shows the database
-  copy instead.
+  copy instead. A bill page shows the database copy once Congress.gov has had
+  4 seconds (`BillDetailModel.congressGovBudget`), and fills in Congress.gov's
+  timeline, cosponsors, committees and text as they arrive. A visit cut short
+  (the sponsor opened over the page) keeps what arrived, and the next one asks
+  only for the rest. Both follow the Congress in session
+  (`FloorWeb.currentCongress`), the 120th from 2027-01-03.
 - **OpenFEC** (via the site proxy) — campaign-finance totals and receipts.
 - **US Census Geocoder** — address and coordinate → congressional district.
   (Google's Civic Information Representatives endpoint shut down 2025-04-30.)
@@ -162,11 +167,11 @@ by unit tests in `BallotWatchTests/DomainTests.swift`:
 
 ## Tests
 
-58 unit tests over the domain logic and the Bills tab's loading, and 7 UI smoke
-tests that run against the live backend — the most likely failure in this app
-is a query shape drifting from the schema, and a mocked test would never catch
-that. UI tests assert on structure, not on specific names or counts, so they
-don't fail whenever Congress votes.
+73 unit tests over the domain logic and how the Bills tab and bill pages load,
+and 7 UI smoke tests that run against the live backend — the most likely
+failure in this app is a query shape drifting from the schema, and a mocked
+test would never catch that. UI tests assert on structure, not on specific
+names or counts, so they don't fail whenever Congress votes.
 
 UI tests launch the app with `--reset-state` so a saved location from a previous
 run doesn't leak into the next.

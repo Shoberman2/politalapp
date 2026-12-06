@@ -206,7 +206,9 @@ enum BillsCongressGov {
 // MARK: - Shared helpers (ported from the web utils)
 
 enum BillsFormat {
-    static let congressMax = 119
+    /// The Congress in session today (the 120th from January 3, 2027): the
+    /// Bills tab's default and the newest one in its picker.
+    static var congressMax: Int { FloorWeb.currentCongress() }
     static let congressMin = 107
 
     /// `formatCongressLabel`: "119th Congress (2025-2027)".
@@ -319,6 +321,10 @@ enum BillsFormat {
 
 enum BillsStatus: Equatable {
     case law, both, passedHouse, passedSenate, committee, introduced, progress
+    /// Only the database copy's stage gives these three: it says a bill
+    /// passed one chamber without saying which, and keeps the floor and
+    /// failed stages Congress.gov's latest-action text leaves to "In Progress".
+    case passedOne, floor, failed
 
     init(latestAction: String?) {
         let text = (latestAction ?? "").lowercased()
@@ -331,14 +337,32 @@ enum BillsStatus: Equatable {
         else { self = .progress }
     }
 
+    /// The database copy keeps no latest-action text, only the stage the
+    /// ETL derived from it (shared/legislativeStage.ts), labeled as the web
+    /// labels it there. "passed_one" can follow the second chamber's vote
+    /// (the Senate passing an amended House bill), so it names no chamber.
+    init(stage: String?) {
+        switch stage {
+        case "enacted": self = .law
+        case "passed_both": self = .both
+        case "passed_one": self = .passedOne
+        case "floor": self = .floor
+        case "dead": self = .failed
+        case "referred", "subcommittee", "committee": self = .committee
+        case "introduced": self = .introduced
+        default: self = .progress // unknown, or none recorded
+        }
+    }
+
     /// The glossary entry that explains this stage in plain English.
     var glossaryTerm: String {
         switch self {
         case .law: return "enacted"
-        case .both, .passedHouse, .passedSenate: return "passed"
+        case .both, .passedHouse, .passedSenate, .passedOne: return "passed"
         case .committee: return "referred"
         case .introduced: return "introduced"
-        case .progress: return "latestAction"
+        case .floor: return "floor"
+        case .progress, .failed: return "latestAction"
         }
     }
 
@@ -347,10 +371,10 @@ enum BillsStatus: Equatable {
         switch self {
         case .law: return "law"
         case .both: return "both"
-        case .passedHouse, .passedSenate: return "passed"
+        case .passedHouse, .passedSenate, .passedOne: return "passed"
         case .committee: return "committee"
         case .introduced: return "introduced"
-        case .progress: return "progress"
+        case .progress, .floor, .failed: return "progress"
         }
     }
 
@@ -361,8 +385,11 @@ enum BillsStatus: Equatable {
         case .both: return "Passed Both"
         case .passedHouse: return "Passed House"
         case .passedSenate: return "Passed Senate"
+        case .passedOne: return "Passed One Chamber"
         case .committee: return "In Committee"
         case .introduced: return "Introduced"
+        case .floor: return "Awaiting Floor Vote"
+        case .failed: return "Failed / Vetoed"
         case .progress: return "In Progress"
         }
     }
@@ -374,8 +401,11 @@ enum BillsStatus: Equatable {
         case .both: return "Passed Both Chambers · Awaiting Signature"
         case .passedHouse: return "Passed House · Awaiting Senate"
         case .passedSenate: return "Passed Senate · Awaiting House"
+        case .passedOne: return "Passed One Chamber"
         case .committee: return "In Committee"
         case .introduced: return "Introduced"
+        case .floor: return "Awaiting Floor Vote"
+        case .failed: return "Failed / Vetoed"
         case .progress: return "In Progress"
         }
     }

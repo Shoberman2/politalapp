@@ -11,7 +11,9 @@ import Foundation
 /// A new path needs an allow-list entry in `api/_lib/upstreamProxy.js`.
 enum CongressAPI {
     private static var base: URL { Config.proxyURL(service: "congress") }
-    static let currentCongress = 119
+    /// The Congress in session today, so the delegation lookup follows a new
+    /// Congress on January 3 of odd years.
+    static var currentCongress: Int { FloorWeb.currentCongress() }
 
     struct MemberSummary: Decodable, Identifiable, Hashable {
         let bioguideID: String

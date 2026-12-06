@@ -250,7 +250,9 @@ struct BillDetailScreen: View {
                 } else if let plain = model.plain {
                     Text(plain.sourceLine)
                 } else {
-                    Text(page.summaryParagraphs.isEmpty
+                    Text(page.summaryPending
+                         ? "Loading the official summary\u{2026}"
+                         : page.summaryParagraphs.isEmpty
                          ? "Official summary not yet available \u{00B7} nothing guessed from the title"
                          : "Official summary by the Congressional Research Service, Congress\u{2019}s nonpartisan research office")
                 }
@@ -644,9 +646,9 @@ struct BillsPagePill: View {
     private var colors: (fg: Color, bg: Color, dot: Color) {
         switch status {
         case .law, .both: return (theme.success, theme.subtle(theme.success), theme.success)
-        case .passedHouse, .passedSenate: return (theme.info, theme.subtle(theme.info), theme.info)
+        case .passedHouse, .passedSenate, .passedOne: return (theme.info, theme.subtle(theme.info), theme.info)
         case .committee: return (theme.warning, theme.subtle(theme.warning), theme.warning)
-        case .introduced, .progress: return (theme.textSecondary, theme.borderSoft, theme.textMuted)
+        case .introduced, .progress, .floor, .failed: return (theme.textSecondary, theme.borderSoft, theme.textMuted)
         }
     }
 
@@ -868,6 +870,8 @@ struct BillPage {
     let introducedAt: String?
     let policyArea: String?
     let summaryParagraphs: [String]
+    /// No summary yet, and Congress.gov's is still on its way.
+    let summaryPending: Bool
     let actions: [BillsCongressGov.Action]
     let cosponsors: [BillsCongressGov.Person]
     let committees: [BillsCongressGov.Committee]
@@ -883,6 +887,7 @@ struct BillPage {
     /// `unavailableExplanation()` when there's no official summary.
     var explanationParagraphs: [String] {
         if !summaryParagraphs.isEmpty { return summaryParagraphs }
+        if summaryPending { return ["The official summary is still loading from Congress.gov."] }
         return [
             "Congress.gov has not published an official summary for this bill yet.",
             "BallotWatch won\u{2019}t infer provisions from the title alone. Use the Congress.gov or full-text link for the official record.",
@@ -891,6 +896,35 @@ struct BillPage {
 }
 
 // MARK: - Model
+
+/// Where the bill page's data comes from. Tests swap in stubs.
+struct BillDetailSources {
+    var bill: (_ id: String) async throws -> Bill?
+    var detail: (_ key: BillKey) async throws -> BillsCongressGov.Detail?
+    var summaries: (_ key: BillKey) async throws -> [BillsCongressGov.Summary]
+    var actions: (_ key: BillKey) async throws -> [BillsCongressGov.Action]
+    var cosponsors: (_ key: BillKey) async throws -> [BillsCongressGov.Person]
+    var committees: (_ key: BillKey) async throws -> [BillsCongressGov.Committee]
+    var textVersions: (_ key: BillKey) async throws -> [BillsCongressGov.TextVersion]
+    var rollCalls: (_ billID: String) async throws -> [RollCall]
+    var routings: (_ billID: String) async throws -> [CommitteeRouting]
+    var rollCallStats: (_ ids: [String]) async throws -> [RollCallStats]
+    var plainEnglish: (_ billID: String) async -> PlainEnglishExplanation?
+
+    static let live = BillDetailSources(
+        bill: { try await BallotWatchAPI.bill(id: $0) },
+        detail: { try await BillsCongressGov.detail($0) },
+        summaries: { try await BillsCongressGov.summaries($0) },
+        actions: { try await BillsCongressGov.actions($0) },
+        cosponsors: { try await BillsCongressGov.cosponsors($0) },
+        committees: { try await BillsCongressGov.committees($0) },
+        textVersions: { try await BillsCongressGov.textVersions($0) },
+        rollCalls: { try await BallotWatchAPI.rollCallsForBill($0) },
+        routings: { try await BallotWatchAPI.routings(billID: $0) },
+        rollCallStats: { try await BallotWatchAPI.rollCallStats(ids: $0) },
+        plainEnglish: { await BallotWatchAPI.plainEnglish(billID: $0) }
+    )
+}
 
 @MainActor
 final class BillDetailModel: ObservableObject {
@@ -905,6 +939,12 @@ final class BillDetailModel: ObservableObject {
         let nay: Int
     }
 
+    /// How long the page waits on Congress.gov before it shows the database
+    /// copy. An uncached Congress.gov read takes 10 seconds or more (the
+    /// proxy gives up at 15); the database answers in well under a second.
+    /// What Congress.gov sends later (timeline, cosponsors, text) fills in.
+    static let congressGovBudget: Duration = .seconds(4)
+
     @Published private(set) var isLoading = true
     @Published private(set) var page: BillPage?
     @Published private(set) var tallies: [Tally] = []
@@ -914,57 +954,208 @@ final class BillDetailModel: ObservableObject {
     @Published private(set) var plainLoading = true
 
     private let billID: String
-    private var started = false
+    private let sources: BillDetailSources
+    private let budget: Duration
+    /// What came back so far, kept across visits: a visit cut short (the page
+    /// left, or the sponsor opened over it) neither asks again for what
+    /// arrived nor blanks a section already on screen.
+    private var parts = Parts()
+    /// The newest visit's number. Only that visit may publish.
+    private var visit = 0
+    private var finished = false
+    private var explanationStarted = false
 
-    init(billID: String) { self.billID = billID }
-
-    func loadIfNeeded() async {
-        guard !started else { return }
-        started = true
-        await load()
+    init(billID: String, sources: BillDetailSources = .live, budget: Duration = BillDetailModel.congressGovBudget) {
+        self.billID = billID
+        self.sources = sources
+        self.budget = budget
     }
 
-    func load() async {
-        isLoading = true
-        defer { isLoading = false }
+    /// Leaving the page, or opening the sponsor over it, cancels the view's
+    /// task. Each appearance until a load finishes starts a new visit, which
+    /// takes over from one still winding down, so a quick return still loads.
+    func loadIfNeeded() async {
+        guard !finished else { return }
+        visit += 1
+        await load(visit: visit)
+    }
+
+    private enum Source: CaseIterable {
+        case db, calls, stats, routings, detail, summaries, actions, cosponsors, committees, texts
+
+        var isDatabase: Bool { [.db, .calls, .stats, .routings].contains(self) }
+    }
+
+    private struct Parts {
+        var db: Bill?
+        var detail: BillsCongressGov.Detail?
+        var summaries: [BillsCongressGov.Summary] = []
+        var actions: [BillsCongressGov.Action] = []
+        var cosponsors: [BillsCongressGov.Person] = []
+        var committees: [BillsCongressGov.Committee] = []
+        var texts: [BillsCongressGov.TextVersion] = []
+        var routings: [CommitteeRouting] = []
+        var calls: [RollCall] = []
+        var stats: [RollCallStats] = []
+        /// Reads that succeeded, in any visit.
+        var received: Set<Source> = []
+        /// Reads the current visit is still waiting on.
+        var pending: Set<Source> = []
+
+        var statsNeeded: Bool { received.contains(.calls) && !calls.isEmpty && !received.contains(.stats) }
+
+        /// A failed or cancelled read (nil) keeps what an earlier visit got.
+        mutating func take<T>(_ source: Source, _ value: [T]?, into path: WritableKeyPath<Parts, [T]>) {
+            pending.remove(source)
+            guard let value else { return }
+            self[keyPath: path] = value
+            received.insert(source)
+        }
+    }
+
+    /// One read's answer; nil when it failed, was cancelled, or found nothing.
+    private enum Part {
+        case db(Bill?)
+        case calls([RollCall]?)
+        case stats([RollCallStats]?)
+        case routings([CommitteeRouting]?)
+        case detail(BillsCongressGov.Detail?)
+        case summaries([BillsCongressGov.Summary]?)
+        case actions([BillsCongressGov.Action]?)
+        case cosponsors([BillsCongressGov.Person]?)
+        case committees([BillsCongressGov.Committee]?)
+        case texts([BillsCongressGov.TextVersion]?)
+        case budgetSpent
+    }
+
+    private func load(visit mine: Int) async {
+        // A reload after a cancelled visit keeps whatever page is up.
+        if page == nil { isLoading = true }
         guard let key = BillKey(id: billID) else {
             errorMessage = "Bill not found"
             plainLoading = false
+            isLoading = false
+            finished = true
             return
         }
 
-        // The first explanation of a bill can take several seconds to write,
-        // so it loads beside the page instead of holding it up.
-        Task { [billID] in
-            let explanation = await BallotWatchAPI.plainEnglish(billID: billID)
-            self.plain = explanation
-            self.plainLoading = false
+        if !explanationStarted {
+            explanationStarted = true
+            // The first explanation of a bill can take several seconds to
+            // write, so it loads beside the page instead of holding it up.
+            Task { [billID, sources] in
+                let explanation = await sources.plainEnglish(billID)
+                self.plain = explanation
+                self.plainLoading = false
+            }
         }
 
-        async let dbTask = try? BallotWatchAPI.bill(id: billID)
-        async let detailTask = try? BillsCongressGov.detail(key)
-        async let summariesTask = try? BillsCongressGov.summaries(key)
-        async let actionsTask = try? BillsCongressGov.actions(key)
-        async let cosponsorsTask = try? BillsCongressGov.cosponsors(key)
-        async let committeesTask = try? BillsCongressGov.committees(key)
-        async let textTask = try? BillsCongressGov.textVersions(key)
-        async let callsTask = try? BallotWatchAPI.rollCallsForBill(billID)
-        async let routingsTask = try? BallotWatchAPI.routings(billID: billID)
+        let billID = self.billID
+        let sources = self.sources
+        let budget = self.budget
+        var shown = page != nil
 
-        let db = await dbTask ?? nil
-        let detail = await detailTask ?? nil
-        let summaries = await summariesTask ?? []
-        let actions = await actionsTask ?? []
-        let cosponsors = await cosponsorsTask ?? []
-        var committees = await committeesTask ?? []
-        let texts = await textTask ?? []
-        let calls = await callsTask ?? []
-        let routings = await routingsTask ?? []
-
-        guard detail != nil || db != nil else {
-            errorMessage = "Failed to load bill details. Please try again."
-            return
+        func publish() {
+            guard let page = Self.makePage(parts, key: key) else { return }
+            self.page = page
+            tallies = Self.makeTallies(calls: parts.calls, stats: parts.stats)
+            shown = true
+            isLoading = false
         }
+
+        // Ask only for what no visit has received yet.
+        var asks = Source.allCases.filter { $0 != .stats && !parts.received.contains($0) }
+        if parts.statsNeeded { asks.append(.stats) }
+        parts.pending = Set(asks)
+
+        if !asks.isEmpty {
+            await withTaskGroup(of: Part.self) { group in
+                func ask(_ source: Source, callIDs: [String]) {
+                    switch source {
+                    // The database: the page's core, and the roll calls on this bill.
+                    case .db: group.addTask { .db(try? await sources.bill(billID)) }
+                    case .calls: group.addTask { .calls(try? await sources.rollCalls(billID)) }
+                    case .routings: group.addTask { .routings(try? await sources.routings(billID)) }
+                    case .stats:
+                        // The tallies: one more database read, once the roll calls are in.
+                        group.addTask { .stats(try? await sources.rollCallStats(callIDs)) }
+                    // Congress.gov, through the site proxy.
+                    case .detail: group.addTask { .detail(try? await sources.detail(key)) }
+                    case .summaries: group.addTask { .summaries(try? await sources.summaries(key)) }
+                    case .actions: group.addTask { .actions(try? await sources.actions(key)) }
+                    case .cosponsors: group.addTask { .cosponsors(try? await sources.cosponsors(key)) }
+                    case .committees: group.addTask { .committees(try? await sources.committees(key)) }
+                    case .texts: group.addTask { .texts(try? await sources.textVersions(key)) }
+                    }
+                }
+
+                let callIDs = parts.calls.map(\.id)
+                for source in asks { ask(source, callIDs: callIDs) }
+                group.addTask {
+                    try? await Task.sleep(for: budget)
+                    return .budgetSpent
+                }
+
+                var budgetSpent = false
+
+                while let part = await group.next() {
+                    // A newer visit took over: it publishes from here on.
+                    guard visit == mine else { group.cancelAll(); break }
+
+                    switch part {
+                    case .db(let bill):
+                        parts.pending.remove(.db)
+                        if let bill { parts.db = bill; parts.received.insert(.db) }
+                    case .calls(let calls):
+                        parts.take(.calls, calls, into: \.calls)
+                        if parts.statsNeeded, !Task.isCancelled {
+                            parts.pending.insert(.stats)
+                            ask(.stats, callIDs: parts.calls.map(\.id))
+                        }
+                    case .stats(let stats): parts.take(.stats, stats, into: \.stats)
+                    case .routings(let routings): parts.take(.routings, routings, into: \.routings)
+                    case .detail(let detail):
+                        parts.pending.remove(.detail)
+                        if let detail { parts.detail = detail; parts.received.insert(.detail) }
+                    case .summaries(let summaries): parts.take(.summaries, summaries, into: \.summaries)
+                    case .actions(let actions): parts.take(.actions, actions, into: \.actions)
+                    case .cosponsors(let cosponsors): parts.take(.cosponsors, cosponsors, into: \.cosponsors)
+                    case .committees(let committees): parts.take(.committees, committees, into: \.committees)
+                    case .texts(let texts): parts.take(.texts, texts, into: \.texts)
+                    case .budgetSpent:
+                        budgetSpent = true
+                        if shown { continue }
+                    }
+
+                    let everything = parts.pending.isEmpty
+                    // All in: stop the budget timer so the group can finish.
+                    if everything { group.cancelAll() }
+                    // The page went away; the next visit shows what arrived.
+                    if Task.isCancelled { continue }
+
+                    let databaseIn = !parts.pending.contains(where: \.isDatabase)
+                        && (parts.db != nil || parts.detail != nil)
+                    guard shown || everything || (budgetSpent && databaseIn) else { continue }
+                    publish()
+                }
+            }
+        }
+
+        // The page went away mid-load, or a newer visit took over: that
+        // visit, or the next appearance, finishes the job.
+        if Task.isCancelled || visit != mine { return }
+        // Nothing was left to ask: what earlier visits received is the page.
+        if !shown { publish() }
+        if !shown { errorMessage = "Failed to load bill details. Please try again." }
+        parts.pending = []
+        isLoading = false
+        finished = true
+    }
+
+    private static func makePage(_ parts: Parts, key: BillKey) -> BillPage? {
+        let db = parts.db
+        let detail = parts.detail
+        guard detail != nil || db != nil else { return nil }
 
         let latestAction = detail?.latestAction?.text
         let title = BillsFormat.displayTitle(
@@ -985,47 +1176,50 @@ final class BillDetailModel: ObservableObject {
         }()
 
         // The latest official (CRS) summary; our database keeps the same text.
-        let summaryHTML = summaries.last?.text ?? db?.crsSummary
+        let summaryHTML = parts.summaries.last?.text ?? db?.crsSummary
         let paragraphs = BillsFormat.summaryParagraphs(summaryHTML, title: title)
 
+        var committees = parts.committees
         if committees.isEmpty {
-            committees = routings
+            committees = parts.routings
                 .filter { $0.subcommitteeName?.isEmpty ?? true }
                 .map { .init(chamber: $0.chamberRaw.map { $0.capitalized }, name: $0.committeeName ?? $0.committeeCode) }
         }
 
-        page = BillPage(
+        return BillPage(
             title: title,
-            status: BillsStatus(latestAction: latestAction),
+            // Until Congress.gov answers, the stage the ETL stored.
+            status: latestAction.map { BillsStatus(latestAction: $0) }
+                ?? BillsStatus(stage: db?.legislativeStage),
             sponsor: sponsor,
             introducedAt: detail?.introducedDate ?? db?.introducedAt,
             policyArea: detail?.policyArea?.name ?? db?.policyArea,
             summaryParagraphs: paragraphs,
-            actions: actions,
-            cosponsors: cosponsors,
+            summaryPending: paragraphs.isEmpty && parts.pending.contains(.summaries),
+            actions: parts.actions,
+            cosponsors: parts.cosponsors,
             committees: committees,
             committeeCount: detail?.committees?.count ?? 0,
-            textVersions: texts,
+            textVersions: parts.texts,
             congressGovURL: detail?.legislationUrl.flatMap(URL.init(string:)) ?? key.congressGovURL,
             isFallback: detail == nil
         )
+    }
 
-        if !calls.isEmpty {
-            let stats = (try? await BallotWatchAPI.rollCallStats(ids: calls.map(\.id))) ?? []
-            let byID = Dictionary(stats.map { ($0.rollCallID, $0) }, uniquingKeysWith: { a, _ in a })
-            tallies = calls.compactMap { call in
-                guard let s = byID[call.id] else { return nil }
-                let chamber = call.meta?.chamber
-                // Only tallies that pass the sanity check (some ingested rows
-                // are double-counted).
-                guard FloorVotes.isSane(yea: s.totalYea, nay: s.totalNay, chamber: chamber),
-                      let result = FloorVotes.deriveResult(question: call.question, yea: s.totalYea, nay: s.totalNay, chamber: chamber)
-                else { return nil }
-                let lower = result.lowercased()
-                let passed = lower.contains("passed") || lower.contains("agreed") || lower.contains("invoked") || lower.contains("confirmed")
-                return Tally(id: call.id, chamber: chamber, date: call.votedAt, question: call.question,
-                             result: result, passed: passed, yea: s.totalYea, nay: s.totalNay)
-            }
+    private static func makeTallies(calls: [RollCall], stats: [RollCallStats]) -> [Tally] {
+        let byID = Dictionary(stats.map { ($0.rollCallID, $0) }, uniquingKeysWith: { a, _ in a })
+        return calls.compactMap { call in
+            guard let s = byID[call.id] else { return nil }
+            let chamber = call.meta?.chamber
+            // Only tallies that pass the sanity check (some ingested rows
+            // are double-counted).
+            guard FloorVotes.isSane(yea: s.totalYea, nay: s.totalNay, chamber: chamber),
+                  let result = FloorVotes.deriveResult(question: call.question, yea: s.totalYea, nay: s.totalNay, chamber: chamber)
+            else { return nil }
+            let lower = result.lowercased()
+            let passed = lower.contains("passed") || lower.contains("agreed") || lower.contains("invoked") || lower.contains("confirmed")
+            return Tally(id: call.id, chamber: chamber, date: call.votedAt, question: call.question,
+                         result: result, passed: passed, yea: s.totalYea, nay: s.totalNay)
         }
     }
 }
