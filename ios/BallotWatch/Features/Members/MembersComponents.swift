@@ -278,3 +278,52 @@ struct MembersFlowLayout: Layout {
         }
     }
 }
+
+struct MembersIdeologyScale: View {
+    let placement: Double
+    @Environment(\.theme) private var theme
+    var body: some View {
+        VStack(spacing: 4) {
+            GeometryReader { geo in
+                Capsule().fill(theme.dim).frame(height: 6)
+                Circle().fill(theme.ink).frame(width: 12, height: 12)
+                    .offset(x: max(0, geo.size.width - 12) * placement / 100, y: -3)
+            }.frame(height: 12)
+            HStack { Text("Liberal"); Spacer(); Text("Conservative") }.plainType(.meta)
+        }.accessibilityElement(children: .ignore)
+            .accessibilityLabel("Position on liberal to conservative scale: \(Int(placement.rounded())) percent")
+    }
+}
+
+struct MemberFinanceDetails: View {
+    let finance: FECService.CampaignFinance
+    var body: some View {
+        Text("\(String(finance.cycle)) cycle").plainType(.heading)
+        if let date = DateParsing.date(from: finance.coverageEndDate) { Text("Through \(MembersFormat.shortDate(date))") }
+        amount("Total raised", finance.totalRaised)
+        amount("From individuals", finance.individualTotal)
+        amount("From PACs", finance.pacTotal)
+        amount("Spent", finance.totalSpent)
+        amount("Cash on hand", finance.cashOnHand)
+        let sectors = MembersIndustry.breakdown(finance.largestReceipts)
+        if !sectors.isEmpty {
+            Text("Industries In Itemized Receipts").plainType(.heading)
+            ForEach(sectors.prefix(8)) { amount($0.industry, $0.total) }
+        }
+        if !finance.largestReceipts.isEmpty {
+            Text("Largest Itemized Receipts").plainType(.heading)
+            ForEach(finance.largestReceipts.prefix(10)) { receipt in
+                VStack(alignment: .leading, spacing: 4) {
+                    amount(receipt.name, receipt.amount)
+                    let kind = receipt.entityType == "COM" ? "PAC" : (receipt.entityType == "ORG" ? "Organization" : nil)
+                    Text([kind, receipt.employer, receipt.state].compactMap { $0 }.joined(separator: " · ")).plainType(.meta)
+                }
+            }
+            Text("Receipts cover the principal committee. Employers are reported by individual contributors.").plainType(.fine)
+        }
+        Link("View FEC records", destination: FECService.candidateURL(candidateID: finance.candidateID, cycle: finance.cycle))
+    }
+    private func amount(_ label: String, _ value: Double) -> some View {
+        AdaptivePair { Text(label) } trailing: { Text(MembersFormat.currency(value)) }
+    }
+}

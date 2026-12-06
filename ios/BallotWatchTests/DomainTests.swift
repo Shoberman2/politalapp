@@ -222,18 +222,18 @@ final class VotingPatternsTests: XCTestCase {
     }
 
     private func vote(
-        _ rollCallID: String, _ position: String, policyArea: String? = nil
+        _ rollCallID: String, _ position: String, policyArea: String? = nil, billID: String = "119-hr-1"
     ) -> BallotWatchAPI.VoteWithBill {
         let json = """
         {
           "politician_id": "X000001",
-          "bill_id": "119-hr-1",
+          "bill_id": "\(billID)",
           "roll_call_id": "\(rollCallID)",
           "position": "\(position)",
           "voted_at": "2026-01-15",
           "source_url": "https://example.gov",
           "bills": {
-            "id": "119-hr-1",
+            "id": "\(billID)",
             "title": "A bill",
             "policy_area": \(policyArea.map { "\"\($0)\"" } ?? "null")
           }
@@ -307,6 +307,16 @@ final class VotingPatternsTests: XCTestCase {
         XCTAssertEqual(result.count, 0, "Voting with the caucus is not a crossover")
     }
 
+    func testPartyNarrationOnlyReportsAKnownComparison() {
+        func line(_ position: VotePosition, _ majority: VotePosition?) -> String? {
+            MembersNarration.sentence(name: "Bishop", position: position, party: .democrat, majority: majority)
+        }
+        XCTAssertEqual(line(.nay, .nay), "Bishop voted with most Democrats.")
+        XCTAssertEqual(line(.yea, .nay), "Bishop voted against most Democrats.")
+        XCTAssertNil(line(.present, .nay))
+        XCTAssertNil(line(.nay, nil))
+    }
+
     func testNotableVotesRankNarrowestMarginFirst() {
         // Both roll calls have a Democratic majority voting Yea, so a Democrat
         // voting Yea on each stays "typical" — only the margin differs.
@@ -316,13 +326,24 @@ final class VotingPatternsTests: XCTestCase {
             // 210–191 overall: a close call the member showed up for.
             "narrow": stats("narrow", demYea: 150, demNay: 50, repYea: 60, repNay: 141),
         ]
-        let votes = [vote("wide", "Yea"), vote("narrow", "Yea")]
+        let votes = [vote("wide", "Yea", billID: "119-hr-2"), vote("narrow", "Yea")]
         let notable = VotingPatterns.rankNotableVotes(
             bioguideID: "X000001", party: .democrat,
             votes: votes, statsByRollCall: statsMap
         )
         XCTAssertEqual(notable.typical.map(\.rollCallID), ["narrow", "wide"])
         XCTAssertTrue(notable.atypical.isEmpty)
+    }
+
+    func testCloseVotesUseClosestRollCallForRepeatedBill() {
+        let counts = [
+            "wide": stats("wide", demYea: 150, demNay: 20, repYea: 200, repNay: 1),
+            "narrow": stats("narrow", demYea: 150, demNay: 50, repYea: 60, repNay: 141)
+        ]
+        let ranked = VotingPatterns.rankNotableVotes(bioguideID: "X000001", party: .democrat,
+            votes: [vote("wide", "Yea"), vote("narrow", "Yea")], statsByRollCall: counts)
+        XCTAssertEqual(ranked.typical.map(\.rollCallID), ["narrow"])
+        XCTAssertNil(VotingPatterns.partyMajorityDirection(stats: stats("tie", demYea: 20, demNay: 20), party: .democrat))
     }
 
     func testNotableVotesSeparatesPartyBreaks() {

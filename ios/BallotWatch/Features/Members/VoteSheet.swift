@@ -1,0 +1,245 @@
+import SwiftUI
+
+struct ProfileVote: Identifiable {
+    let vote: BallotWatchAPI.VoteWithBill
+    let call: RollCall?
+    let stats: RollCallStats?
+    let fallbackTitle: String?
+    var id: String { vote.id }
+    var billID: String? { vote.billID ?? vote.bill?.id ?? call?.billID }
+    var position: String {
+        switch vote.position {
+        case .yea: "Voted Yes"
+        case .nay: "Voted No"
+        case .present: "Voted Present"
+        case .notVoting: "Did Not Vote"
+        }
+    }
+    var title: String {
+        if let billID {
+            let key = BillKey(id: billID)
+            return [vote.bill?.title, fallbackTitle].compactMap { $0 }.first { BillKey.isRealTitle($0, for: key) }
+                ?? key?.display ?? billID
+        }
+        return subjectParts.first ?? call?.question ?? "Recorded vote"
+    }
+    /// Senate descriptions commonly put the named measure or nominee before
+    /// a semicolon and the rest of the official description after it.
+    private var subjectParts: [String] {
+        (call?.description ?? "").split(separator: ";", maxSplits: 1)
+            .map { String($0).trimmed }.filter { !$0.isEmpty }
+    }
+
+    var motionExplanation: String? {
+        guard billID == nil else { return nil }
+        let definition = Glossary.termForQuestion(call?.question ?? call?.description).flatMap(Glossary.entry)?.def
+        let pieces = [definition, subjectParts.dropFirst().first].compactMap { $0 }.filter { !$0.isEmpty }
+        return pieces.isEmpty ? nil : pieces.joined(separator: " ")
+    }
+    func gist(cached: [String: String]) -> String? {
+        billID.flatMap { cached[$0] } ?? motionExplanation
+    }
+    private enum Question {
+        case passage(String), vetoOverride, procedure(String), unknown
+
+        init(_ raw: String?, billID: String?) {
+            let q = (raw ?? "").trimmed.lowercased()
+            let text = q.hasPrefix("on ") ? String(q.dropFirst(3)) : q
+            let subject = text.hasPrefix("the ") ? String(text.dropFirst(4)) : text
+            let key = billID.flatMap(BillKey.init(id:))
+            let measure: String
+            switch key?.type {
+            case "hr", "s": measure = "bill"
+            case "hres", "sres", "hjres", "sjres", "hconres", "sconres": measure = "resolution"
+            default: measure = subject.hasPrefix("passage of the bill") ? "bill" : "measure"
+            }
+            let overrideForms = ["passage", "shall the bill pass", "veto override", "overriding", "motion to override", "override"]
+            let concernsVeto = q.contains("veto") || (q.contains("objections of the president") && q.contains("notwithstanding"))
+            if concernsVeto && overrideForms.contains(where: subject.hasPrefix) {
+                self = .vetoOverride
+            } else if subject.hasPrefix("passage") || subject.hasPrefix("motion to suspend the rules and pass") ||
+                        subject.hasPrefix("conference report") || subject.hasPrefix("agreeing to the conference report") {
+                self = .passage(measure)
+            } else if subject.hasPrefix("agreeing to the resolution") || ["resolution", "joint resolution", "concurrent resolution"].contains(subject) ||
+                        subject.hasPrefix("motion to suspend the rules and agree") && !q.contains("amendment") {
+                self = .passage("resolution")
+            } else if subject.hasPrefix("motion to "), !subject.hasPrefix("motion to invoke cloture") {
+                // The outer motion is the question, even when it mentions an amendment or another motion.
+                let label = subject.replacingOccurrences(of: "suspend the rules and ", with: "")
+                    .replacingOccurrences(of: "senate", with: "Senate").replacingOccurrences(of: "house", with: "House")
+                self = .procedure(label)
+            } else if subject.contains("ratification") || subject.hasPrefix("treaty") {
+                self = .procedure("treaty")
+            } else if let term = Glossary.termForQuestion(q).flatMap(Glossary.entry)?.term {
+                self = .procedure(term.lowercased())
+            } else if subject == "ordering the previous question" {
+                self = .procedure("motion to end debate")
+            } else if subject == "motion" || subject == "decision of the chair" || subject == "point of order" {
+                self = .procedure(subject)
+            } else if subject.hasPrefix("consideration of ") {
+                self = .procedure(subject.replacingOccurrences(of: "consideration of ", with: "motion to consider "))
+            } else if subject.hasPrefix("retaining ") {
+                self = .procedure(subject.replacingOccurrences(of: "retaining ", with: "motion to retain "))
+            } else {
+                self = .unknown
+            }
+        }
+    }
+
+    private var question: Question { Question(call?.question, billID: billID) }
+
+    private var tally: (verb: String, counts: String)? {
+        guard let stats,
+              FloorVotes.isSane(yea: stats.totalYea, nay: stats.totalNay, chamber: call?.meta?.chamber) else { return nil }
+        let wording: String?
+        switch question {
+        case .passage: wording = call?.question?.lowercased().contains("suspend the rules") == true ? "suspend the rules" : "passage"
+        case .vetoOverride: wording = "veto override" // Also covers "objections of the President ... notwithstanding".
+        case .procedure(let name) where name.hasPrefix("motion") && call?.question?.lowercased().contains("suspend the rules") != true:
+            wording = name.hasPrefix("motion to waive") ? "motion to waive" : "motion"
+        default: wording = call?.question
+        }
+        guard let outcome = FloorVotes.deriveResult(question: wording, yea: stats.totalYea, nay: stats.totalNay,
+                                                    chamber: call?.meta?.chamber, description: call?.description) else { return nil }
+        let verbs = ["Motion agreed to": "passed", "Motion rejected": "failed", "Cloture invoked": "invoked",
+                     "Cloture rejected": "rejected", "Veto overridden": "overridden", "Veto sustained": "sustained"]
+        return (verbs[outcome] ?? outcome.lowercased(), "\(stats.totalYea) to \(stats.totalNay).")
+    }
+
+    var result: String? {
+        guard let tally else { return nil }
+        let prefix: String
+        switch question {
+        case .passage: prefix = ""
+        case .vetoOverride: prefix = "veto "
+        case .procedure(let subject): prefix = subject + " "
+        case .unknown: prefix = "this vote "
+        }
+        let line = prefix + tally.verb + " " + tally.counts
+        return line.prefix(1).uppercased() + line.dropFirst()
+    }
+
+    func sheetSummary(member: String, party: Party) -> String {
+        let majority = VotingPatterns.partyMajorityDirection(stats: stats, party: party)
+        let comparison = MembersNarration.sentence(name: member, position: vote.position, party: party, majority: majority)
+        guard let tally else { return comparison ?? "" }
+        let conclusion: String
+        switch question {
+        case .passage(let subject): conclusion = "The \(subject) \(tally.verb) \(tally.counts)"
+        case .vetoOverride: conclusion = "The veto was \(tally.verb) \(tally.counts)"
+        case .procedure(let subject) where vote.position == .yea || vote.position == .nay:
+            let direction = vote.position == .yea ? "for" : "against"
+            if subject == "cloture" {
+                return "\(member) voted \(direction) ending debate. Cloture was \(tally.verb) \(tally.counts)"
+            }
+            let object = "the " + subject
+            let passive = ["invoked", "rejected", "confirmed", "ratified", "not ratified"].contains(tally.verb)
+            return "\(member) voted \(direction) \(object). It \(passive ? "was " : "")\(tally.verb) \(tally.counts)"
+        default: conclusion = result ?? ""
+        }
+        return [comparison, conclusion].compactMap { $0 }.joined(separator: " ")
+    }
+
+    var split: [PartySplit.Count] {
+        guard let stats, FloorVotes.isSane(yea: stats.totalYea, nay: stats.totalNay, chamber: call?.meta?.chamber) else { return [] }
+        return [PartySplit.Count(party: .republican, yes: stats.repYea ?? 0, no: stats.repNay ?? 0),
+                .init(party: .democrat, yes: stats.demYea ?? 0, no: stats.demNay ?? 0),
+                .init(party: .independent, yes: stats.indYea ?? 0, no: stats.indNay ?? 0)].filter { $0.yes + $0.no > 0 }
+    }
+}
+
+@MainActor
+final class VoteGists: ObservableObject {
+    @Published private(set) var summaries: [String: String] = [:]
+    @Published private(set) var checked = Set<String>()
+    @Published private(set) var failed = Set<String>()
+    @Published private(set) var sheetResults: [String: BallotWatchAPI.PlainEnglishResult] = [:]
+    private let batch: ([String]) async throws -> [String: String]
+    private let explain: (String) async -> BallotWatchAPI.PlainEnglishResult
+    private var pending: [String: Task<[String: String], Error>] = [:]
+    private var sheetRequests = Set<String>()
+
+    init(batch: @escaping ([String]) async throws -> [String: String] = BallotWatchAPI.cachedVoteExplanations,
+         explain: @escaping (String) async -> BallotWatchAPI.PlainEnglishResult = BallotWatchAPI.plainEnglishResult) {
+        self.batch = batch
+        self.explain = explain
+    }
+
+    func loadVisible(_ ids: [String]) async {
+        let missing = Set(ids).subtracting(checked).subtracting(pending.keys)
+        guard !missing.isEmpty else { return }
+        let request = Task { try await batch(missing.sorted()) }
+        for id in missing { pending[id] = request }
+        do {
+            let cached = try await request.value
+            summaries.merge(cached) { existing, _ in existing }
+            checked.formUnion(missing)
+            failed.subtract(missing)
+        } catch {
+            failed.formUnion(missing)
+        }
+        for id in missing { pending[id] = nil }
+    }
+
+    /// Only a tap can enter this path. Reopening a sheet shares its first
+    /// request, including when the reader dismisses it before the reply.
+    func opened(billID: String?) async {
+        guard let id = billID, summaries[id] == nil else { return }
+        if let request = pending[id], let cached = try? await request.value, cached[id] != nil { return }
+        guard summaries[id] == nil, sheetRequests.insert(id).inserted else { return }
+        let request = Task { await explain(id) }
+        let result = await request.value
+        sheetResults[id] = result
+        if case .ready(let plain) = result {
+            summaries[id] = plain.summary
+            checked.insert(id)
+        }
+    }
+}
+
+struct VoteSheet: View {
+    @ObservedObject var gists: VoteGists
+    let item: ProfileVote
+    let memberName: String
+    let party: Party
+    let openBill: (String) -> Void
+    let openRoll: (String) -> Void
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(item.position).plainType(.display)
+                Text([item.title, MembersFormat.shortDate(item.vote.date)].joined(separator: " · "))
+                    .plainType(.secondary).foregroundStyle(theme.ink2)
+                if let text = item.gist(cached: gists.summaries) {
+                    Text(text).plainType(.body)
+                } else if let id = item.billID {
+                    switch gists.sheetResults[id] {
+                    case .ready(let plain): Text(plain.summary).plainType(.body)
+                    case .noSource: Text("Congress has not published this bill’s text yet.").plainType(.secondary)
+                    case .unavailable, .failed: Text("The bill description is unavailable.").plainType(.secondary)
+                    case nil: Skeleton { Text("Reading the bill’s text.").plainType(.body) }
+                    }
+                }
+                if !item.split.isEmpty {
+                    Text("How It Split").plainType(.heading)
+                    PartySplit(counts: item.split)
+                }
+                let line = item.sheetSummary(member: memberName, party: party)
+                if !line.isEmpty { Text(line).plainType(.body) }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 20) { actions }.fixedSize()
+                    VStack(alignment: .leading, spacing: 4) { actions }
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(24)
+        }
+        .foregroundStyle(theme.ink).presentationBackground(theme.surface)
+        .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+        .task { await gists.opened(billID: item.billID) }
+    }
+    @ViewBuilder private var actions: some View {
+        if let id = item.billID { Button("Open Bill") { openBill(id) }.buttonStyle(PrimaryButtonStyle(fullWidth: false)) }
+        if let id = item.vote.rollCallID { Button("See every vote") { openRoll(id) }.buttonStyle(SecondaryButtonStyle()) }
+    }
+}

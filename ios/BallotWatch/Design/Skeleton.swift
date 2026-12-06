@@ -9,10 +9,19 @@ struct Skeleton<Content: View>: View {
 }
 
 struct AILine: View {
-    let source: String
+    let text: String
+
+    init(source: String) {
+        self.init(text: "Written by AI from \(source).")
+    }
+
+    init(text: String) {
+        self.text = text
+    }
+
     @Environment(\.theme) private var theme
     var body: some View {
-        Text("Written by AI from \(source).")
+        Text(text)
             .plainType(.fine).foregroundStyle(theme.ink3)
     }
 }

@@ -38,7 +38,7 @@ enum VotingPatterns {
         case .unknown:     return nil
         }
         let y = yea ?? 0, n = nay ?? 0
-        guard y + n > 0 else { return nil }
+        guard y != n else { return nil }
         return y > n ? .yea : .nay
     }
 
@@ -149,7 +149,8 @@ enum VotingPatterns {
         bioguideID: String,
         party: Party,
         votes: [BallotWatchAPI.VoteWithBill],
-        statsByRollCall: [String: RollCallStats]
+        statsByRollCall: [String: RollCallStats],
+        billForRoll: [String: String] = [:]
     ) -> NotableVotes {
         let effParty = effectiveParty(bioguideID: bioguideID, party: party)
 
@@ -179,12 +180,16 @@ enum VotingPatterns {
             a.margin != b.margin ? a.margin < b.margin : a.date > b.date
         }
 
-        return NotableVotes(
-            typical: annotated.filter { !$0.crossedParty }.sorted(by: rank)
-                .prefix(notableCount).map(\.vote),
-            atypical: annotated.filter(\.crossedParty).sorted(by: rank)
-                .prefix(notableCount).map(\.vote)
-        )
+        func closest(_ group: [Annotated]) -> [BallotWatchAPI.VoteWithBill] {
+            var seen = Set<String>()
+            return Array(group.sorted(by: rank).map(\.vote).filter { vote in
+                let bill = vote.billID ?? vote.rollCallID.flatMap { billForRoll[$0] }
+                return seen.insert(bill ?? vote.id).inserted
+            }.prefix(notableCount))
+        }
+
+        return NotableVotes(typical: closest(annotated.filter { !$0.crossedParty }),
+                            atypical: closest(annotated.filter(\.crossedParty)))
     }
 
     // MARK: - Policy area breakdown

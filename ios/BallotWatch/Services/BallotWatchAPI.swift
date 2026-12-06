@@ -368,6 +368,18 @@ enum BallotWatchAPI {
         return PlainEnglishResult(data: data)
     }
 
+    /// Current text-grounded cache version (shared/billExplainer.js).
+    static func cachedVoteExplanations(ids: [String]) async throws -> [String: String] {
+        struct Row: Decodable { let bill_key: String; let explanation: String }
+        guard !ids.isEmpty else { return [:] }
+        let rows = try await PostgREST.shared.select(
+            "bill_explanations", columns: "bill_key,explanation",
+            filters: [.inList("bill_key", ids), .eq("model", "gpt-5.4-mini"), .eq("prompt_version", "3")],
+            as: Row.self
+        )
+        return Dictionary(uniqueKeysWithValues: rows.filter { !$0.explanation.trimmed.isEmpty }.map { ($0.bill_key, $0.explanation) })
+    }
+
     // MARK: - Committee routing
 
     static func routings(billID: String) async throws -> [CommitteeRouting] {
