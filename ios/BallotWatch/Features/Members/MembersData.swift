@@ -379,67 +379,30 @@ enum MembersRollCallResult {
     }
 }
 
-// MARK: - Official summary ("Explain this bill")
-
-/// Web `explainBillFromOfficialSummary`: the latest Congress.gov summary, split
-/// into paragraphs. Nothing is generated.
-enum MembersOfficialSummary {
-    static let unavailable = [
-        "Congress.gov has not published an official summary for this bill yet.",
-        "BallotWatch won’t infer provisions from the title alone. Use the Congress.gov or full-text link for the official record.",
-    ]
-
-    private struct Response: Decodable {
-        let summaries: [Item]?
-        struct Item: Decodable { let text: String? }
-    }
-
-    static func paragraphs(billID: String, title: String?, fallbackHTML: String?) async -> [String] {
-        var html: String?
-        if let key = BillKey(id: billID) {
-            let url = Config.proxyURL(service: "congress")
-                .appendingPathComponent("bill/\(key.congress)/\(key.type)/\(key.number)/summaries")
-            if let (data, response) = try? await URLSession.shared.data(from: url),
-               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-               let decoded = try? JSONDecoder().decode(Response.self, from: data) {
-                html = decoded.summaries?.last?.text
-            }
+/// Fetch the full voting record for one Congress. A large House term can
+/// exceed the public API's per-request row limit.
+enum MemberCongressVotes {
+    static func read(memberID: String, congress: Int) async throws -> [BallotWatchAPI.VoteWithBill] {
+        var rows: [BallotWatchAPI.VoteWithBill] = []
+        let year = MembersCongress.startYear(congress)
+        while true {
+            try Task.checkCancellation()
+            let page = try await PostgREST.shared.select(
+                "votes", columns: "politician_id,bill_id,roll_call_id,position,voted_at,source_url,bills:bill_id(id,title,policy_area)",
+                filters: [.eq("politician_id", memberID), .gte("voted_at", "\(year)-01-03"),
+                          .lte("voted_at", "\(year + 2)-01-02")],
+                order: [Order("voted_at", ascending: false), Order("roll_call_id", ascending: false), Order("id", ascending: true)],
+                limit: 500, offset: rows.count, as: BallotWatchAPI.VoteWithBill.self)
+            rows += page
+            if page.count < 500 { return rows }
         }
-        let source = (html?.isEmpty == false ? html : nil) ?? fallbackHTML ?? ""
-        let paragraphs = split(source, title: title)
-        return paragraphs.isEmpty ? unavailable : paragraphs
-    }
-
-    static func split(_ html: String, title: String?) -> [String] {
-        var text = html
-            .replacingOccurrences(of: #"<br\s*/?>"#, with: "\n", options: [.regularExpression, .caseInsensitive])
-            .replacingOccurrences(of: #"</(p|div|li|h[1-6])>"#, with: "\n\n", options: [.regularExpression, .caseInsensitive])
-            .replacingOccurrences(of: #"<[^>]+>"#, with: " ", options: .regularExpression)
-        for (entity, char) in ["&amp;": "&", "&quot;": "\"", "&#39;": "'", "&apos;": "'", "&lt;": "<", "&gt;": ">", "&nbsp;": " "] {
-            text = text.replacingOccurrences(of: entity, with: char)
-        }
-        var paragraphs = text
-            .components(separatedBy: "\n\n")
-            .map { $0.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-        if paragraphs.count > 1 {
-            let normalize = { (s: String) in s.lowercased().replacingOccurrences(of: "[^a-z0-9]", with: "", options: .regularExpression) }
-            if normalize(paragraphs[0]) == normalize(title ?? "") { paragraphs.removeFirst() }
-        }
-        return paragraphs
     }
 }
 
-// MARK: - Narration
-
-/// Web `templateNarration` (src/services/votingPatternNarration.js).
 enum MembersNarration {
-    static func sentence(position: VotePosition, title: String?, partyDirection: VotePosition) -> String {
-        let pos = position == .yea ? "YES" : "NO"
-        let t = title ?? "an unlabeled measure"
-        let dir = position == partyDirection ? "matched" : "differed from"
-        let ref = partyDirection == .yea ? "the party majority (Yea)" : "the party majority (Nay)"
-        return "Voted \(pos) on \(t) — \(dir) \(ref)."
+    static func sentence(name: String, position: VotePosition, party: Party, majority: VotePosition?) -> String? {
+        guard let majority, position == .yea || position == .nay, party != .unknown else { return nil }
+        return "\(name) voted \(position == majority ? "with" : "against") most \(party.label)s."
     }
 }
 

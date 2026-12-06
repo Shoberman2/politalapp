@@ -26,64 +26,38 @@ final class MembersTests: SmokeTestCase {
 
         member.tap()
 
-        // Voting history and the evidence-bounded ideology estimate belong at
-        // the top of the profile, before the long vote list.
-        XCTAssertTrue(
-            app.staticTexts["VOTING HISTORY · AT A GLANCE"].waitForExistence(timeout: 25),
-            "Politician detail never rendered the top voting summary"
-        )
-        XCTAssertTrue(
-            app.staticTexts["Liberal-aligned voting record"].waitForExistence(timeout: 25),
-            "Voteview analysis did not load"
-        )
+        let first = app.buttons.matching(identifier: "profileVote").firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 45), "Recent votes did not load")
+        XCTAssertTrue(first.isHittable, "The first vote should be on the first screen")
+        XCTAssertTrue(app.staticTexts["Recent Votes"].exists)
         capture("11-politician-detail")
+        let filters = app.segmentedControls.firstMatch
+        filters.buttons["Against their party"].tap()
+        XCTAssertTrue(first.exists)
+        filters.buttons["All"].tap()
 
-        // Campaign finance is loaded directly from the current OpenFEC cycle.
-        let financeLabel = app.staticTexts.matching(
-            NSPredicate(format: "label BEGINSWITH 'CAMPAIGN FINANCE'")
-        ).firstMatch
-        XCTAssertTrue(financeLabel.waitForExistence(timeout: 30), "Campaign finance section never rendered")
-        XCTAssertTrue(
-            app.staticTexts["CAMPAIGN FINANCE · 2026 CYCLE"].waitForExistence(timeout: 30),
-            "Current FEC cycle did not load"
-        )
-        let nonZeroCurrency = app.staticTexts.matching(
-            NSPredicate(format: "label BEGINSWITH '$' AND label != '$0'")
-        ).firstMatch
-        XCTAssertTrue(nonZeroCurrency.waitForExistence(timeout: 30), "FEC totals stayed empty")
-
-        // Walk the profile top to bottom for visual review.
-        for index in 0..<8 {
-            app.swipeUp()
-            capture(String(format: "11-detail-%02d", index))
+        XCTAssertTrue(app.staticTexts["Liberal-aligned voting record"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["Close Votes With Their Party"].exists)
+        XCTAssertTrue(app.staticTexts["Close Votes Against Their Party"].exists)
+        let finance = app.buttons["profileFinance"]
+        XCTAssertTrue(finance.waitForExistence(timeout: 60), "Current FEC cycle did not load")
+        XCTAssertTrue(finance.label.contains("$"))
+        first.tap()
+        XCTAssertTrue(app.staticTexts["How It Split"].waitForExistence(timeout: 15))
+        capture("12-vote-sheet")
+        let openBill = app.buttons["Open Bill"]
+        if openBill.exists {
+            openBill.tap()
+            XCTAssertTrue(app.descendants(matching: .any).matching(
+                NSPredicate(format: "identifier IN %@", ["billExplanation", "billExplanationLoading"])
+            ).firstMatch.waitForExistence(timeout: 20))
+            app.navigationBars.buttons.firstMatch.tap()
+            XCTAssertTrue(first.waitForExistence(timeout: 15))
+            first.tap()
         }
-        capture("12-politician-finance")
-
-        // Record-based voting pattern analysis runs on the loaded record.
-        let analyze = app.buttons["Analyze voting patterns"]
-        for _ in 0..<12 where !analyze.isHittable { app.swipeDown() }
-        if analyze.isHittable {
-            analyze.tap()
-            XCTAssertTrue(app.staticTexts["Notable Votes"].waitForExistence(timeout: 10), "Analysis did not render")
-            capture("12b-politician-analysis")
-            app.swipeUp()
-            capture("12c-politician-analysis-notable")
-        }
-
-        // "Record in 60 seconds" opens the record card.
-        let record = app.buttons["Record in 60 seconds"]
-        for _ in 0..<12 where !record.isHittable { app.swipeDown() }
-        record.tap()
-        XCTAssertTrue(
-            app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'MOST RECENT RECORDED VOTES'"))
-                .firstMatch.waitForExistence(timeout: 25),
-            "Record card did not load its votes"
-        )
-        capture("13-record")
-        app.swipeUp()
-        capture("13b-record-votes")
-        app.swipeUp()
-        app.swipeUp()
-        capture("13c-record-foot")
+        let roll = app.buttons["See every vote"]
+        XCTAssertTrue(roll.exists)
+        roll.tap()
+        XCTAssertTrue(app.staticTexts["How each member voted"].waitForExistence(timeout: 20))
     }
 }
