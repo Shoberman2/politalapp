@@ -333,6 +333,26 @@ final class CurrentCongressTests: XCTestCase {
         XCTAssertEqual(FloorWeb.currentCongress(date("2029-01-03T12:00:00Z")), 121)
     }
 
+    /// Congress.gov can take a day or more to list a new Congress's members:
+    /// the House lookup uses the previous Congress's list until it does.
+    func testTheMemberLookupUsesThePreviousCongressUntilTheNewOneIsListed() async throws {
+        var asked: [Int] = []
+        let early = try await CongressAPI.latestListed(congress: 120) { congress -> [String] in
+            asked.append(congress)
+            return congress == 120 ? [] : ["P000197"]
+        }
+        XCTAssertEqual(early, ["P000197"])
+        XCTAssertEqual(asked, [120, 119])
+
+        asked = []
+        let listed = try await CongressAPI.latestListed(congress: 120) { congress -> [String] in
+            asked.append(congress)
+            return ["S001234"]
+        }
+        XCTAssertEqual(listed, ["S001234"])
+        XCTAssertEqual(asked, [120], "Once the new Congress is listed, the old one is not asked")
+    }
+
     /// The Bills tab's default and the House lookup follow the date, not a
     /// number fixed in the code.
     func testBillsAndMemberLookupUseTodaysCongress() {

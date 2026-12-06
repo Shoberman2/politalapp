@@ -485,7 +485,7 @@ final class BillsDeskModel: ObservableObject {
         }
     }
     @Published var congress: Int? = BillsFormat.congressMax {
-        didSet { if congress != oldValue { filtersChanged() } }
+        didSet { if congress != oldValue, !settingDefault { filtersChanged() } }
     }
     @Published var billType: String? {
         didSet { if billType != oldValue { filtersChanged() } }
@@ -495,6 +495,8 @@ final class BillsDeskModel: ObservableObject {
     private var liveListFailed = false
     private var liveFailedAt: Date?
     private var started = false
+    /// The first load is moving the default Congress itself; it fetches.
+    private var settingDefault = false
     private var searchTask: Task<Void, Never>?
     /// The newest search. A pull to refresh runs its search outside
     /// `searchTask`, so typing does not cancel it; only the search with
@@ -534,7 +536,15 @@ final class BillsDeskModel: ObservableObject {
         // Switching tabs cancels the tab's `.task`. A cancelled first load
         // leaves its spinner up (see fetchBills); load again when the tab
         // next appears.
-        if Task.isCancelled && isLoading { started = false }
+        if Task.isCancelled && isLoading { started = false; return }
+        // In the first hours of a new Congress (from January 3) nothing is
+        // listed yet: open on the previous Congress rather than an empty tab.
+        if items.isEmpty, error == nil, !isSearchMode, congress == BillsFormat.congressMax {
+            settingDefault = true
+            congress = BillsFormat.congressMax - 1
+            settingDefault = false
+            await fetchBills(reset: true)
+        }
     }
 
     func refresh() async {

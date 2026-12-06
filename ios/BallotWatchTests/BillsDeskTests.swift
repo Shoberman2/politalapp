@@ -271,6 +271,24 @@ final class BillsDeskModelTests: XCTestCase {
         XCTAssertFalse(model.isSearching)
     }
 
+    /// In the first hours of a new Congress neither source lists a bill: the
+    /// tab opens on the previous Congress instead of an empty list.
+    func testAnEmptyNewCongressOpensOnThePreviousOne() async {
+        let previous = BillsFormat.congressMax - 1
+        let model = BillsDeskModel(sources: .init(
+            liveList: { _, _, _, _ in [] },
+            sponsors: { _ in [] },
+            archive: { congress, _, _, _ in congress == previous ? [self.dbBill("119-hr-7")] : [] }
+        ))
+
+        await model.loadIfNeeded()
+
+        XCTAssertEqual(model.congress, previous)
+        XCTAssertEqual(model.items.map(\.id), ["119-hr-7"])
+        XCTAssertFalse(model.isLoading)
+        XCTAssertNil(model.error)
+    }
+
     /// Typing does not cancel a pull to refresh's search. When it fails
     /// after a newer search has taken over, the newer search owns the screen.
     func testAnOlderRefreshFailingLeavesTheNewerSearch() async {
