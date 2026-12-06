@@ -271,6 +271,46 @@ final class BillsDeskModelTests: XCTestCase {
         XCTAssertFalse(model.isSearching)
     }
 
+    /// Typing does not cancel a pull to refresh's search. When it fails
+    /// after a newer search has taken over, the newer search owns the screen.
+    func testAnOlderRefreshFailingLeavesTheNewerSearch() async {
+        final class Searches { var started: [String] = []; var refreshFailed = false }
+        let searches = Searches()
+        let model = BillsDeskModel(sources: .init(
+            liveList: { _, _, _, _ in [] },
+            sponsors: { _ in [] },
+            archive: { _, _, _, _ in [] },
+            search: { query, _, _, _, _ in
+                searches.started.append(query)
+                if searches.started.count == 2 {
+                    // The refresh's search: fails inside the newer search's debounce.
+                    try? await Task.sleep(for: .milliseconds(100))
+                    searches.refreshFailed = true
+                    throw PostgRESTError.transport(URLError(.timedOut))
+                }
+                return [self.dbBill(query == "water" ? "119-hr-7" : "119-hr-8")]
+            }
+        ))
+        model.query = "water"
+        for _ in 0..<200 where model.items.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(model.items.map(\.id), ["119-hr-7"])
+
+        let pull = Task { await model.refresh() }
+        for _ in 0..<200 where searches.started.count < 2 { try? await Task.sleep(for: .milliseconds(10)) }
+        model.query = "water act"
+        for _ in 0..<200 where !searches.refreshFailed { try? await Task.sleep(for: .milliseconds(10)) }
+        try? await Task.sleep(for: .milliseconds(30))
+        XCTAssertNil(model.error, "The superseded refresh must not show \"Search failed\"")
+        XCTAssertTrue(model.isSearching, "The newer search is still running")
+
+        await pull.value
+        for _ in 0..<200 where model.items.map(\.id) != ["119-hr-8"] { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(searches.started, ["water", "water", "water act"])
+        XCTAssertEqual(model.items.map(\.id), ["119-hr-8"])
+        XCTAssertNil(model.error)
+        XCTAssertFalse(model.isSearching)
+    }
+
     /// Pull to refresh while searching: a cancelled refresh gesture still
     /// finishes the search instead of leaving "searching..." up.
     func testRefreshingASearchFinishesWhenItsTaskIsCancelled() async {

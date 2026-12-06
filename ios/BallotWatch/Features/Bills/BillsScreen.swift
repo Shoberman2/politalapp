@@ -179,7 +179,7 @@ struct BillsListItem: Identifiable, Hashable {
 
     var status: BillsStatus {
         if latestActionText == nil, let legislativeStage {
-            return BillsStatus(stage: legislativeStage, chamber: chamber)
+            return BillsStatus(stage: legislativeStage)
         }
         return BillsStatus(latestAction: latestActionText)
     }
@@ -311,10 +311,10 @@ struct BillsRowStatus: View {
     private var color: Color {
         switch status {
         case .law: return theme.success
-        case .passedHouse, .passedSenate: return theme.info
+        case .passedHouse, .passedSenate, .passedOne: return theme.info
         case .both: return theme.accent
         case .committee: return theme.warning
-        case .introduced, .progress: return theme.textMuted
+        case .introduced, .progress, .floor, .failed: return theme.textMuted
         }
     }
 
@@ -437,9 +437,12 @@ final class BillsDeskModel: ObservableObject {
     }
 
     /// nil means "All Congresses Since 2001".
-    static let congressOptions: [(value: Int?, label: String)] =
+    /// Worked out on each read, so the 120th appears on January 3, 2027
+    /// in an app left running since before.
+    static var congressOptions: [(value: Int?, label: String)] {
         (BillsFormat.congressMin...BillsFormat.congressMax).reversed().map { (Optional($0), BillsFormat.congressLabel($0)) }
-        + [(nil, "All Congresses Since 2001")]
+            + [(nil, "All Congresses Since 2001")]
+    }
 
     static let typeOptions: [(value: String?, label: String)] = [
         (nil, "All bill types"),
@@ -473,7 +476,12 @@ final class BillsDeskModel: ObservableObject {
             guard query != oldValue else { return }
             let wasSearch = BillsDeskModel.isSearch(oldValue)
             if isSearchMode { scheduleSearch() }
-            else if wasSearch { searchTask?.cancel(); isSearching = false; Task { await fetchBills(reset: true) } }
+            else if wasSearch {
+                searchTask?.cancel()
+                searchID += 1
+                isSearching = false
+                Task { await fetchBills(reset: true) }
+            }
         }
     }
     @Published var congress: Int? = BillsFormat.congressMax {
@@ -488,6 +496,10 @@ final class BillsDeskModel: ObservableObject {
     private var liveFailedAt: Date?
     private var started = false
     private var searchTask: Task<Void, Never>?
+    /// The newest search. A pull to refresh runs its search outside
+    /// `searchTask`, so typing does not cancel it; only the search with
+    /// this number may publish results, an error or the spinner.
+    private var searchID = 0
 
     var isSearchMode: Bool { Self.isSearch(query) }
     private static func isSearch(_ q: String) -> Bool { q.trimmed.count >= 2 }
@@ -638,6 +650,7 @@ final class BillsDeskModel: ObservableObject {
 
     private func scheduleSearch() {
         searchTask?.cancel()
+        searchID += 1
         isSearching = true
         searchTask = Task {
             try? await Task.sleep(for: .milliseconds(300))
@@ -647,22 +660,24 @@ final class BillsDeskModel: ObservableObject {
     }
 
     private func runSearch() async {
+        searchID += 1
+        let mine = searchID
         let term = query.trimmed
         let congress = self.congress
         let billType = self.billType
         isSearching = true
         do {
             let results = try await sources.search(term, congress, billType, 100, 0)
-            guard term == query.trimmed, congress == self.congress, billType == self.billType else { return }
+            guard mine == searchID, term == query.trimmed, congress == self.congress, billType == self.billType else { return }
             items = results.map(BillsListItem.init(bill:))
             hasMore = false
             offset = results.count
             error = nil
         } catch {
-            // A newer keystroke cancelled this search, and the search it
-            // started owns the results. PostgREST reports the cancel as a
-            // transport error, so the task's state decides, as in fetchBills.
-            if Self.isCancellation(error) { return }
+            // A newer search owns the results. A keystroke also cancels this
+            // one, which PostgREST reports as a transport error, so the
+            // task's state decides, as in fetchBills.
+            guard mine == searchID, !Self.isCancellation(error) else { return }
             self.error = "Search failed: \((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)"
         }
         isSearching = false

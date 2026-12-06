@@ -16,10 +16,13 @@ final class BillDetailModelTests: XCTestCase {
         try JSONDecoder().decode(T.self, from: Data(json.utf8))
     }
 
-    private func dbBill(stage: String? = "referred") -> Bill {
+    private func dbBill(
+        stage: String? = "referred",
+        crsSummary: String? = "<p>Restores protections for wetlands and streams.</p>"
+    ) -> Bill {
         Bill(
             id: "119-hr-5", title: "Clean Water Restoration Act", introducedAt: "2026-12-03",
-            summary: nil, crsSummary: "<p>Restores protections for wetlands and streams.</p>",
+            summary: nil, crsSummary: crsSummary,
             policyArea: "Environmental Protection", sourceURL: nil,
             sponsorBioguideID: "P000197", sponsorName: "Rep. Pelosi, Nancy [D-CA-11]",
             sponsorParty: "D", sponsorState: "CA", legislativeStage: stage
@@ -167,8 +170,100 @@ final class BillDetailModelTests: XCTestCase {
 
         XCTAssertEqual(calls.detail, 2)
         XCTAssertNotNil(model.page)
+        XCTAssertEqual(model.page?.actions.count, 1, "A cancelled read is asked again, not kept as an empty timeline")
         XCTAssertFalse(model.isLoading)
         XCTAssertNil(model.errorMessage)
+    }
+
+    /// Back from the sponsor before the left visit has wound down (one of
+    /// its reads ignores cancellation): the return visit still loads.
+    func testAQuickReturnLoadsWhileTheLeftVisitWindsDown() async throws {
+        let calls = Calls()
+        var stubs = try self.sources(calls: calls, congressGovDelay: .zero)
+        let detail = try detail()
+        stubs.detail = { _ in
+            calls.detail += 1
+            if calls.detail == 1 {
+                await withCheckedContinuation { done in
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { done.resume() }
+                }
+            }
+            return detail
+        }
+        let model = BillDetailModel(billID: "119-hr-5", sources: stubs, budget: .seconds(30))
+
+        let left = Task { await model.loadIfNeeded() }
+        for _ in 0..<1000 where calls.detail == 0 { await Task.yield() }
+        left.cancel()
+
+        await model.loadIfNeeded()
+
+        XCTAssertEqual(calls.detail, 2)
+        XCTAssertFalse(try XCTUnwrap(model.page).isFallback)
+        XCTAssertFalse(model.isLoading)
+
+        await left.value
+        XCTAssertNotNil(model.page, "The left visit, winding down, must not clear the page")
+        XCTAssertNil(model.errorMessage)
+        XCTAssertFalse(model.isLoading)
+    }
+
+    /// The timeline showed, then the sponsor opened over the page. The
+    /// return visit keeps it, and does not ask Congress.gov for it again
+    /// (here that second read would have failed).
+    func testAReturnVisitKeepsTheSectionsAlreadyShown() async throws {
+        final class Count { var actions = 0; var cosponsors = 0 }
+        let count = Count()
+        var stubs = try self.sources(congressGovDelay: .zero)
+        let actions = try actions()
+        stubs.actions = { _ in
+            count.actions += 1
+            if count.actions > 1 { throw URLError(.timedOut) }
+            return actions
+        }
+        stubs.cosponsors = { _ in
+            count.cosponsors += 1
+            if count.cosponsors == 1 { try await Task.sleep(for: .seconds(30)) }
+            return []
+        }
+        let model = BillDetailModel(billID: "119-hr-5", sources: stubs, budget: .milliseconds(50))
+
+        let left = Task { await model.loadIfNeeded() }
+        await waitForPage(model)
+        XCTAssertEqual(model.page?.actions.count, 1)
+        left.cancel()
+        await left.value
+
+        await model.loadIfNeeded()
+
+        XCTAssertEqual(model.page?.actions.count, 1, "The timeline already shown stays")
+        XCTAssertEqual(count.actions, 1, "What arrived is not asked for again")
+        XCTAssertEqual(count.cosponsors, 2)
+        XCTAssertFalse(model.isLoading)
+        XCTAssertNil(model.errorMessage)
+    }
+
+    /// No summary in the database, and Congress.gov's still on its way: the
+    /// page says it is loading, not that Congress.gov never published one.
+    func testThePartialPageSaysTheSummaryIsStillLoading() async throws {
+        let model = BillDetailModel(
+            billID: "119-hr-5",
+            sources: try sources(congressGovDelay: .milliseconds(600), db: dbBill(crsSummary: nil)),
+            budget: .milliseconds(50)
+        )
+
+        let visit = Task { await model.loadIfNeeded() }
+        await waitForPage(model)
+
+        let first = try XCTUnwrap(model.page)
+        XCTAssertTrue(first.summaryPending)
+        XCTAssertEqual(first.explanationParagraphs, ["The official summary is still loading from Congress.gov."])
+
+        await visit.value
+
+        let full = try XCTUnwrap(model.page)
+        XCTAssertFalse(full.summaryPending)
+        XCTAssertEqual(full.explanationParagraphs.first, "Congress.gov has not published an official summary for this bill yet.")
     }
 
     /// Neither source has the bill: the error shows.
@@ -204,8 +299,12 @@ final class BillsStageStatusTests: XCTestCase {
         XCTAssertEqual(BillsListItem(bill: bill("119-hr-5", stage: "introduced")).status, .introduced)
         XCTAssertEqual(BillsListItem(bill: bill("119-hr-5", stage: "enacted")).status, .law)
         XCTAssertEqual(BillsListItem(bill: bill("119-hr-5", stage: "passed_both")).status, .both)
-        XCTAssertEqual(BillsListItem(bill: bill("119-hr-5", stage: "passed_one")).status, .passedHouse)
-        XCTAssertEqual(BillsListItem(bill: bill("119-s-12", stage: "passed_one")).status, .passedSenate)
+        // The stage says one chamber passed it, not which: the Senate
+        // passing an amended House bill is "passed_one" too.
+        XCTAssertEqual(BillsListItem(bill: bill("119-hr-5", stage: "passed_one")).status.listLabel, "Passed One Chamber")
+        XCTAssertEqual(BillsListItem(bill: bill("119-s-12", stage: "passed_one")).status, .passedOne)
+        XCTAssertEqual(BillsListItem(bill: bill("119-hr-5", stage: "floor")).status.listLabel, "Awaiting Floor Vote")
+        XCTAssertEqual(BillsListItem(bill: bill("119-hr-5", stage: "dead")).status.listLabel, "Failed / Vetoed")
         XCTAssertEqual(BillsListItem(bill: bill("119-hr-5", stage: "unknown")).status, .progress)
         XCTAssertEqual(BillsListItem(bill: bill("119-hr-5", stage: nil)).status, .progress)
     }
