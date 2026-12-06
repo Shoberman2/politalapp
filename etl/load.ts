@@ -465,14 +465,18 @@ async function upsertRollCalls(
  * Sets bill_id on the votes of this run's roll calls, only where the vote has
  * none. The bill comes from the stored roll_calls row, not this run's copy:
  * if this run's roll-call upsert failed, its bill was never saved and must
- * not reach the votes. Never overwrites a vote's existing bill.
+ * not reach the votes. Never overwrites a vote's existing bill. Runs that
+ * write roll_calls share the etl-pipeline concurrency group, so a roll
+ * call's bill cannot change between the read and the update.
  */
 export async function fillVoteBillIds(
   supabase: SupabaseClient,
   rollCalls: RollCall[]
 ): Promise<LoadOperationResult> {
   const result: LoadOperationResult = { count: 0, errors: [] };
-  const ids = [...new Set(rollCalls.filter((r) => r.bill_id).map((r) => r.id))];
+  // Every roll call in the run: the stored row decides whether it has a bill,
+  // even when this run's copy arrived without one.
+  const ids = [...new Set(rollCalls.map((r) => r.id))];
   if (ids.length === 0) return result;
 
   const byBill = new Map<string, string[]>();

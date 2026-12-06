@@ -56,7 +56,7 @@ describe('fillVoteBillIds', () => {
       { id: 'house-119-2-339', bill_id: '119-hr-3495' },
       { id: 'senate-119-2-600', bill_id: null },
     ])
-    expect(db.reads[0].filters).toEqual([['in', 'id', ['house-119-2-335', 'house-119-2-336', 'house-119-2-339']], ['not', 'bill_id', 'is', null]])
+    expect(db.reads[0].filters).toEqual([['in', 'id', ['house-119-2-335', 'house-119-2-336', 'house-119-2-339', 'senate-119-2-600']], ['not', 'bill_id', 'is', null]])
     expect(db.updates).toEqual([
       { table: 'votes', values: { bill_id: '119-hres-1679' }, options: { count: 'exact' }, filters: [['in', 'roll_call_id', ['house-119-2-335', 'house-119-2-336']], ['is', 'bill_id', null]] },
       { table: 'votes', values: { bill_id: '119-hr-3495' }, options: { count: 'exact' }, filters: [['in', 'roll_call_id', ['house-119-2-339']], ['is', 'bill_id', null]] },
@@ -78,12 +78,23 @@ describe('fillVoteBillIds', () => {
     expect(out).toEqual({ count: 0, errors: [] })
   })
 
-  it('does nothing, and reads nothing, when no roll call names a bill', async () => {
-    const db = client()
+  it('links a roll call whose stored row names a bill even when this run\u2019s copy has none', async () => {
+    const db = client({ stored: { 'house-119-2-1': '119-hr-1' } })
+    await fillVoteBillIds(db, [{ id: 'house-119-2-1', bill_id: null }])
+    expect(db.updates.map((u) => [u.values.bill_id, u.filters[0][2]])).toEqual([['119-hr-1', ['house-119-2-1']]])
+  })
+
+  it('writes nothing for roll calls with no stored bill (nominations, procedural votes)', async () => {
+    const db = client({ stored: {} })
     const out = await fillVoteBillIds(db, [{ id: 'senate-119-2-600', bill_id: null }])
-    expect(db.reads).toHaveLength(0)
     expect(db.updates).toHaveLength(0)
     expect(out).toEqual({ count: 0, errors: [] })
+  })
+
+  it('reads nothing for an empty run', async () => {
+    const db = client()
+    expect(await fillVoteBillIds(db, [])).toEqual({ count: 0, errors: [] })
+    expect(db.reads).toHaveLength(0)
   })
 
   it('reports a failed roll-call read and writes nothing', async () => {
