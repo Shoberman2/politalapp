@@ -394,6 +394,22 @@ struct BillRow: View {
 
 // MARK: - Model
 
+/// Where the Bills tab's browse list comes from. Tests swap in stubs.
+struct BillsDeskSources {
+    /// Congress.gov's live list for the current Congress (through the proxy).
+    var liveList: (_ congress: Int, _ type: String?, _ limit: Int, _ offset: Int) async throws -> [BillsCongressGov.ListBill]
+    /// Database rows for the live list's sponsor bylines.
+    var sponsors: (_ ids: [String]) async throws -> [Bill]
+    /// The database copy: past Congresses, and the fallback for the current one.
+    var archive: (_ congress: Int?, _ type: String?, _ limit: Int, _ offset: Int) async throws -> [Bill]
+
+    static let live = BillsDeskSources(
+        liveList: { try await BillsCongressGov.list(congress: $0, type: $1, limit: $2, offset: $3) },
+        sponsors: { try await BallotWatchAPI.bills(ids: $0) },
+        archive: { try await BallotWatchAPI.searchBills(query: nil, congress: $0, billType: $1, limit: $2, offset: $3) }
+    )
+}
+
 @MainActor
 final class BillsDeskModel: ObservableObject {
     enum Sort: String, CaseIterable {
@@ -425,6 +441,12 @@ final class BillsDeskModel: ObservableObject {
 
     private static let limit = 20
     private static let liveRetryCooldown: TimeInterval = 60
+
+    private let sources: BillsDeskSources
+
+    init(sources: BillsDeskSources = .live) {
+        self.sources = sources
+    }
 
     @Published private(set) var items: [BillsListItem] = []
     @Published private(set) var isLoading = true
@@ -510,8 +532,11 @@ final class BillsDeskModel: ObservableObject {
         } else {
             isLoadingMore = true
         }
+        var cancelled = false
         defer {
-            isLoading = false
+            // A first load cut short keeps its spinner: the tab loads again
+            // when it reappears, rather than flashing "No bills found".
+            if !(cancelled && items.isEmpty) { isLoading = false }
             isLoadingMore = false
         }
 
@@ -520,10 +545,8 @@ final class BillsDeskModel: ObservableObject {
         let billType = self.billType
 
         func browseDB() async throws -> [BillsListItem] {
-            try await BallotWatchAPI.searchBills(
-                query: nil, congress: congress, billType: billType,
-                limit: Self.limit, offset: currentOffset
-            ).map(BillsListItem.init(bill:))
+            try await sources.archive(congress, billType, Self.limit, currentOffset)
+                .map(BillsListItem.init(bill:))
         }
 
         do {
@@ -533,22 +556,24 @@ final class BillsDeskModel: ObservableObject {
                 newItems = try await browseDB()
             } else {
                 do {
-                    let live = try await BillsCongressGov.list(
-                        congress: congress ?? BillsFormat.congressMax, type: billType,
-                        limit: Self.limit, offset: currentOffset
+                    let live = try await sources.liveList(
+                        congress ?? BillsFormat.congressMax, billType, Self.limit, currentOffset
                     )
                     // The list endpoint omits sponsors; one database read fills
                     // the bylines, as the web's enrichBillsWithSponsorsFromDb.
                     let ids = live.compactMap(\.id)
-                    let rows = (try? await BallotWatchAPI.bills(ids: ids)) ?? []
+                    let rows = (try? await sources.sponsors(ids)) ?? []
                     let byID = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
                     newItems = live.compactMap { bill in
                         BillsListItem(live: bill, sponsor: bill.id.flatMap { byID[$0] })
                     }
                     liveListFailed = false
                 } catch {
-                    // Congress.gov slow or down: the ETL keeps the current
-                    // Congress in the database too, so show that copy.
+                    // Leaving the tab is not Congress.gov failing.
+                    if Self.isCancellation(error) { throw error }
+                    // Congress.gov slow or down (BillsCongressGov.listTimeout):
+                    // the ETL keeps the current Congress in the database too,
+                    // so show that copy.
                     liveFailedAt = Date()
                     newItems = try await browseDB()
                     liveListFailed = true
@@ -568,8 +593,20 @@ final class BillsDeskModel: ObservableObject {
             offset = currentOffset + newItems.count
             error = nil
         } catch {
+            if Self.isCancellation(error) {
+                // Switching tabs cancels the tab's load. That is not an
+                // error to show: with nothing on screen yet, load again
+                // when the tab next appears.
+                cancelled = true
+                if items.isEmpty { started = false }
+                return
+            }
             self.error = "Failed to load bills: \((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)"
         }
+    }
+
+    private static func isCancellation(_ error: Error) -> Bool {
+        Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 
     // MARK: Search
