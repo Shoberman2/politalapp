@@ -47,6 +47,11 @@ enum Typo {
     }
 
     static func mono(_ size: CGFloat, _ weight: Int = 400, relativeTo style: Font.TextStyle = .footnote) -> Font {
+        inter(size, weight, relativeTo: style).monospacedDigit()
+    }
+
+    /// Use on individual counts and figures. Legacy mono labels contain prose.
+    static func figureMono(_ size: CGFloat, _ weight: Int = 400, relativeTo style: Font.TextStyle = .footnote) -> Font {
         let face = weight < 450 ? FontFamily.mono : weight < 550 ? FontFamily.monoMedium : FontFamily.monoSemibold
         return .custom(face, size: max(13, size), relativeTo: style)
     }

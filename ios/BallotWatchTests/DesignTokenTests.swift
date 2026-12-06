@@ -42,6 +42,16 @@ final class DesignTokenTests: XCTestCase {
         }
     }
 
+    func testLegacyLabelsUseSansAndFiguresUseGeistMono() {
+        for (weight, suffix) in [(400, "Regular"), (500, "Medium"), (600, "SemiBold")] {
+            let sans = Font.custom("Geist-" + suffix, size: 16, relativeTo: .callout)
+            let mono = Font.custom("GeistMono-" + suffix, size: 16, relativeTo: .callout)
+            XCTAssertEqual(Typo.mono(16, weight, relativeTo: .callout), sans.monospacedDigit())
+            XCTAssertEqual(Typo.figureMono(16, weight, relativeTo: .callout), mono)
+        }
+        XCTAssertEqual(Typo.figure, Typo.figureMono(26, 500, relativeTo: .title))
+    }
+
     func testBundledFacesResolveByPostScriptName() {
         for face in [FontFamily.sans, FontFamily.sansMedium, FontFamily.sansSemibold, FontFamily.mono, FontFamily.monoMedium, FontFamily.monoSemibold] {
             XCTAssertEqual(UIFont(name: face, size: 17)?.fontName, face)

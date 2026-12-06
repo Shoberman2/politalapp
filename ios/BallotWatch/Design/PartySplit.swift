@@ -27,7 +27,7 @@ struct PartySplit: View {
                         Text(count.name).font(Typo.inter(16, 600, relativeTo: .callout))
                             .foregroundStyle(theme.party(count.party))
                     } trailing: {
-                        let digits = Typo.mono(16, relativeTo: .callout)
+                        let digits = Typo.figureMono(16, relativeTo: .callout)
                         Text("\(Text(String(count.yes)).font(digits)) yes · \(Text(String(count.no)).font(digits)) no")
                             .font(Typo.secondary).foregroundStyle(theme.ink2)
                     }

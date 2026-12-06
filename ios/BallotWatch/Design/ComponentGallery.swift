@@ -19,7 +19,7 @@ struct ComponentGallery: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 32) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("\(Text("Passed").foregroundColor(theme.ok)) \(Text("217").font(Typo.mono(30, 500, relativeTo: .largeTitle))) to \(Text("207").font(Typo.mono(30, 500, relativeTo: .largeTitle)))")
+                    Text("\(Text("Passed").foregroundColor(theme.ok)) \(Text("217").font(Typo.figureMono(30, 500, relativeTo: .largeTitle))) to \(Text("207").font(Typo.figureMono(30, 500, relativeTo: .largeTitle)))")
                         .plainType(.display)
                         .accessibilityAddTraits(.isHeader)
                     Text("The PROOF Act would require states to give the Attorney General information to investigate fraud in certain federal programs.")

@@ -15,7 +15,7 @@ struct VoteBar: View {
             AdaptivePair {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     StatusWord(result)
-                    Text("\(Text(String(yes)).font(Typo.mono(16, relativeTo: .callout))) to \(Text(String(no)).font(Typo.mono(16, relativeTo: .callout)))")
+                    Text("\(Text(String(yes)).font(Typo.figureMono(16, relativeTo: .callout))) to \(Text(String(no)).font(Typo.figureMono(16, relativeTo: .callout)))")
                 }
             } trailing: {
                 Text(date).font(Typo.meta).foregroundStyle(theme.ink3)
