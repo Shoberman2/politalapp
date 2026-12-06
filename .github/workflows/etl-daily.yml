@@ -55,12 +55,13 @@ jobs:
   etl:
     name: Run ETL Pipeline
     runs-on: ubuntu-latest
-    # Budget: etl/run.ts stops starting Congress.gov and AI work 50 minutes in
-    # (ETL_JOB_BUDGET_MINUTES), after writing votes and stats first. A request
-    # already running can finish past that (60 s per Congress.gov request, one
-    # pre-warm bill per worker), so the ceiling sits 25 minutes above it. At 60
-    # with no deadlines a slow Congress.gov got the run cancelled on
-    # 2026-12-05 and 12-06 before any vote was written.
+    # Budget: etl/run.ts writes votes, stats and the freshness marker first,
+    # stops starting Congress.gov and AI work 50 minutes in
+    # (ETL_JOB_BUDGET_MINUTES), and ends itself 15 minutes after that
+    # (WATCHDOG_GRACE_MINUTES). The ceiling leaves 10 minutes for checkout,
+    # install and the watchdog's exit. At 60 with no deadlines a slow
+    # Congress.gov got the run cancelled on 2026-12-05 and 12-06 before any
+    # vote was written.
     timeout-minutes: 75
 
     steps:

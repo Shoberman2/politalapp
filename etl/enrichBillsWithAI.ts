@@ -91,16 +91,23 @@ Summarize in 2-3 sentences what this bill would do if passed.`;
  */
 async function generateBillSummary(
   bill: Bill,
-  aiConfig: AIConfig
+  aiConfig: AIConfig,
+  deadline: number = Number.POSITIVE_INFINITY
 ): Promise<string | null> {
   const prompt = SUMMARY_USER_PROMPT(bill.title, bill.id);
 
   if (aiConfig.provider === 'openai') {
-    return await callOpenAI(aiConfig, SUMMARY_SYSTEM_PROMPT, prompt);
+    return await callOpenAI(aiConfig, SUMMARY_SYSTEM_PROMPT, prompt, deadline);
   }
 
-  return await callAnthropic(aiConfig, SUMMARY_SYSTEM_PROMPT, prompt);
+  return await callAnthropic(aiConfig, SUMMARY_SYSTEM_PROMPT, prompt, deadline);
 }
+
+/**
+ * One summary request, headers and body, gets this long. A stalled provider
+ * used to hold the daily job for as long as the connection stayed open.
+ */
+export const AI_REQUEST_TIMEOUT_MS = 60_000;
 
 /**
  * Calls OpenAI API to generate a summary.
@@ -108,11 +115,13 @@ async function generateBillSummary(
 async function callOpenAI(
   config: AIConfig,
   systemPrompt: string,
-  userPrompt: string
+  userPrompt: string,
+  deadline: number = Number.POSITIVE_INFINITY
 ): Promise<string> {
   const response = await retry(async () => {
     const res = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
+      signal: AbortSignal.timeout(AI_REQUEST_TIMEOUT_MS),
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${config.apiKey}`,
@@ -134,7 +143,7 @@ async function callOpenAI(
     }
 
     return res.json();
-  });
+  }, 3, 1000, () => Date.now() < deadline);
 
   return response.choices[0]?.message?.content?.trim() || '';
 }
@@ -145,11 +154,13 @@ async function callOpenAI(
 async function callAnthropic(
   config: AIConfig,
   systemPrompt: string,
-  userPrompt: string
+  userPrompt: string,
+  deadline: number = Number.POSITIVE_INFINITY
 ): Promise<string> {
   const response = await retry(async () => {
     const res = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
+      signal: AbortSignal.timeout(AI_REQUEST_TIMEOUT_MS),
       headers: {
         'Content-Type': 'application/json',
         'x-api-key': config.apiKey,
@@ -169,7 +180,7 @@ async function callAnthropic(
     }
 
     return res.json();
-  });
+  }, 3, 1000, () => Date.now() < deadline);
 
   const content = response.content?.[0];
   return content?.type === 'text' ? content.text.trim() : '';
@@ -231,7 +242,7 @@ export async function enrichBillsWithSummaries(
     result.billsProcessed++;
 
     try {
-      const summary = await generateBillSummary(bill, aiConfig);
+      const summary = await generateBillSummary(bill, aiConfig, deadline);
 
       if (summary) {
         const updated = await updateBillSummary(config, bill.id, summary);

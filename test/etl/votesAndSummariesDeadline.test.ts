@@ -4,7 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 // each roll call's member votes, and the AI summary pass. See
 // runSurvivesSlowCongressGov.test.ts for why the job needs them.
 
-const congressApi = vi.hoisted(() => ({ calls: [] as string[] }))
+const congressApi = vi.hoisted(() => ({
+  calls: [] as string[],
+  // When set, a House roll call's detail answers with a real vote and moves
+  // the clock here, as a slow Congress.gov would.
+  detailMovesClockTo: null as null | number,
+}))
+const clock = vi.hoisted(() => ({ now: 0 }))
 const ai = vi.hoisted(() => ({ calls: 0 }))
 
 vi.mock('../../etl/utils.js', async (importOriginal) => ({
@@ -22,6 +28,15 @@ vi.mock('../../etl/utils.js', async (importOriginal) => ({
       }
     }
     if (endpoint.startsWith('/member')) return { members: [] }
+    if (congressApi.detailMovesClockTo != null && /^\/house-vote\/119\/2\/\d+$/.test(endpoint)) {
+      clock.now = congressApi.detailMovesClockTo
+      return {
+        houseRollCallVote: {
+          congress: 119, sessionNumber: 2, rollCallNumber: 330, startDate: '2026-12-04T15:00:00Z',
+          voteQuestion: 'On Passage', result: 'Passed',
+        },
+      }
+    }
     // A roll call's detail or member list: an empty answer is enough here.
     if (/^\/house-vote\/119\/\d+\/\d+/.test(endpoint)) return {}
     throw new Error(`Congress API error: 404 Not Found for ${endpoint}`)
@@ -45,30 +60,64 @@ const config = {
 describe('deadlines on roll calls and AI summaries', () => {
   afterEach(() => {
     congressApi.calls.length = 0
+    congressApi.detailMovesClockTo = null
     ai.calls = 0
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
   })
 
   // senate.gov is reached with plain fetch; answer 404 so only the House path runs.
-  const stubFetch = () =>
-    vi.stubGlobal('fetch', async (url: string) => {
+  const stubFetch = () => {
+    const spy = vi.fn(async (url: string, _init?: RequestInit) => {
       if (String(url).includes('api.openai.com')) {
         ai.calls++
         return new Response(JSON.stringify({ choices: [{ message: { content: 'A plain summary.' } }] }), { status: 200 })
       }
       return new Response('not found', { status: 404 })
     })
+    vi.stubGlobal('fetch', spy)
+    return spy
+  }
 
-  it('fetches no roll call after the deadline, and keeps what it already has', async () => {
-    stubFetch()
+  it('starts no request after the deadline, and reports both chambers as cut short', async () => {
+    const fetchSpy = stubFetch()
     const { extractRecentVotes } = await import('../../etl/extractHouseVotes')
-    const votes = await extractRecentVotes(config, new Date('2026-12-06T06:00:00Z'), Date.now() - 1)
+    const report = { skippedForTime: 0, cutShort: [] as string[] }
+    const votes = await extractRecentVotes(config, new Date('2026-12-06T06:00:00Z'), Date.now() - 1, report)
 
     expect(votes).toEqual([])
-    // The list is read; no roll call's member votes are requested.
-    expect(congressApi.calls).toContain('/house-vote/119')
-    expect(congressApi.calls.filter((c) => /^\/house-vote\/119\/\d+\/\d+/.test(c))).toEqual([])
+    expect(congressApi.calls).toEqual([])
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(report.cutShort).toEqual(['House 119', 'Senate 119'])
+  })
+
+  // REGRESSION (round-2 review, 2026-12-06): the House and Senate shared one
+  // deadline, so House roll calls timing out could use all of it and skip a
+  // healthy senate.gov.
+  it('a slow House leaves the Senate its share, and a roll call cut off halfway is dropped whole', async () => {
+    clock.now = 1_000_000
+    vi.spyOn(Date, 'now').mockImplementation(() => clock.now)
+    const deadline = clock.now + 100_000
+    // The House may use 60% of the time; this detail ends at 70%.
+    congressApi.detailMovesClockTo = clock.now + 70_000
+    const fetchSpy = stubFetch()
+    const { extractRecentVotes } = await import('../../etl/extractHouseVotes')
+    const report = { skippedForTime: 0, cutShort: [] as string[] }
+    await extractRecentVotes(config, new Date('2026-12-06T06:00:00Z'), deadline, report)
+
+    // Roll call 330's detail came back after the House deadline: its member
+    // list is never requested, and 331 is never started.
+    expect(congressApi.calls).toContain('/house-vote/119/2/330')
+    expect(congressApi.calls.some((c) => c.startsWith('/house-vote/119/2/330/members'))).toBe(false)
+    expect(congressApi.calls).not.toContain('/house-vote/119/2/331')
+    expect(report.skippedForTime).toBe(2)
+    expect(report.cutShort).toEqual(['House 119'])
+    // The Senate still ran: its member lookup and both senate.gov vote menus.
+    expect(congressApi.calls.some((c) => c.startsWith('/member/congress/119'))).toBe(true)
+    const senateUrls = fetchSpy.mock.calls.map(([url]) => String(url)).filter((u) => u.includes('senate.gov'))
+    expect(senateUrls).toHaveLength(2)
+    for (const [, init] of fetchSpy.mock.calls) expect((init as RequestInit)?.signal).toBeInstanceOf(AbortSignal)
   })
 
   it('without a deadline every roll call in the window is requested, as before', async () => {
@@ -90,6 +139,26 @@ describe('deadlines on roll calls and AI summaries', () => {
 
     expect(ai.calls).toBe(0)
     expect(result.billsProcessed).toBe(0)
+  })
+
+  it('gives each AI summary request a timeout, and retries a failed one only before the deadline', async () => {
+    vi.stubEnv('ANTHROPIC_API_KEY', '')
+    const seen: Array<RequestInit | undefined> = []
+    clock.now = 1_000_000
+    // The first bill starts before the deadline; its request fails after it.
+    const deadline = clock.now + 1
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      seen.push(init)
+      ai.calls++
+      clock.now = deadline + 1
+      return new Response('overloaded', { status: 503 })
+    })
+    vi.spyOn(Date, 'now').mockImplementation(() => clock.now)
+    const { enrichBillsWithSummaries } = await import('../../etl/enrichBillsWithAI')
+    await enrichBillsWithSummaries(config, 50, deadline)
+
+    expect(ai.calls).toBe(1)
+    expect(seen[0]?.signal).toBeInstanceOf(AbortSignal)
   })
 
   it('without a deadline every bill gets its summary, as before', async () => {

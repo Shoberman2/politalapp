@@ -262,42 +262,34 @@ export function mergeBillRow(
   if (b.sponsor_name != null) row.sponsor_name = b.sponsor_name;
   if (b.sponsor_party != null) row.sponsor_party = b.sponsor_party;
   if (b.sponsor_state != null) row.sponsor_state = b.sponsor_state;
-  if (b.legislative_stage != null) row.legislative_stage = b.legislative_stage;
+  // 'unknown' (no recognizable latest action) carries no information, so it
+  // never replaces a known stored stage such as 'enacted'.
+  if (b.legislative_stage != null && !(b.legislative_stage === 'unknown' && existing?.legislative_stage)) {
+    row.legislative_stage = b.legislative_stage;
+  }
   return row;
 }
 
-const SPONSOR_AND_STAGE_COLUMNS = [
-  'sponsor_bioguide_id',
-  'sponsor_name',
-  'sponsor_party',
-  'sponsor_state',
-  'legislative_stage',
-] as const;
-
 /**
- * Gives every row of one upsert batch the same sponsor and stage columns.
+ * Splits upsert rows into groups that each have the same columns.
  *
  * PostgREST upserts a batch with the union of its rows' columns and writes
- * NULL where a row lacks one. mergeBillRow leaves those columns out when this
- * run does not know them (a list-only bill, a failed detail fetch), so such a
- * bill batched with one that has a sponsor used to have its stored sponsor
- * erased. A missing column now carries the stored value, or null for a bill
- * that is not stored yet. Only for batches whose stored rows were read.
+ * NULL where a row lacks one. mergeBillRow leaves sponsor and stage out when
+ * this run does not know them (a list-only bill, a failed detail fetch), so
+ * such a bill batched with one that has a sponsor used to have its stored
+ * sponsor erased. Upserted in its own group, it never names those columns,
+ * so the stored values stay as they are, even if another job wrote them
+ * after this run read the row.
  */
-export function withUniformSponsorColumns(
-  rows: Record<string, unknown>[],
-  stored: Map<string, Partial<Bill>>
-): Record<string, unknown>[] {
-  const present = SPONSOR_AND_STAGE_COLUMNS.filter((c) => rows.some((r) => c in r));
-  if (present.length === 0) return rows;
-  return rows.map((row) => {
-    const out = { ...row };
-    const prior = stored.get(String(row.id)) as Record<string, unknown> | undefined;
-    for (const column of present) {
-      if (!(column in out)) out[column] = prior?.[column] ?? null;
-    }
-    return out;
-  });
+export function groupByColumns(rows: Record<string, unknown>[]): Record<string, unknown>[][] {
+  const groups = new Map<string, Record<string, unknown>[]>();
+  for (const row of rows) {
+    const key = Object.keys(row).sort().join(',');
+    const group = groups.get(key);
+    if (group) group.push(row);
+    else groups.set(key, [row]);
+  }
+  return [...groups.values()];
 }
 
 /**
@@ -357,27 +349,24 @@ async function upsertBills(
     }
 
     try {
-      const { data, error } = await supabase
-        .from('bills')
-        .upsert(
-          // Sponsor and stage come from this run when it knows them, else
-          // from the stored row (see withUniformSponsorColumns).
-          withUniformSponsorColumns(
-            batch.map((b) => mergeBillRow(b, existingBills.get(b.id))),
-            existingBills
-          ),
-          {
+      // One upsert per column set, so a bill this run knows no sponsor or
+      // stage for keeps the stored ones (see groupByColumns).
+      const rows = batch.map((b) => mergeBillRow(b, existingBills.get(b.id)));
+      for (const group of groupByColumns(rows)) {
+        const { data, error } = await supabase
+          .from('bills')
+          .upsert(group, {
             onConflict: 'id',
             ignoreDuplicates: false,
-          }
-        )
-        .select();
+          })
+          .select();
 
-      if (error) {
-        result.errors.push(`Bills upsert error: ${error.message}`);
-        logger.error('Bills upsert error', error);
-      } else {
-        result.count += data?.length || batch.length;
+        if (error) {
+          result.errors.push(`Bills upsert error: ${error.message}`);
+          logger.error('Bills upsert error', error);
+        } else {
+          result.count += data?.length || group.length;
+        }
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

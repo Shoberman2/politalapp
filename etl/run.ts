@@ -27,7 +27,7 @@ import type { LoadResult } from './types.js';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
-import { extractRecentVotes } from './extractHouseVotes.js';
+import { extractRecentVotes, type VoteExtractReport } from './extractHouseVotes.js';
 import { extractIntroducedBills } from './extractIntroducedBills.js';
 import { transformVoteData, validateTransformedData, getTransformStats } from './transform.js';
 import { loadToSupabase, checkTablesExist, getExistingCounts, mergeIntroducedBill } from './load.js';
@@ -114,6 +114,14 @@ export async function markLastSuccessfulRun(
     throw new Error(`Failed to update last_successful_run: ${error.message}`);
   }
 }
+
+/**
+ * Minutes after the job deadline before the process ends itself. Work already
+ * running at the deadline (a request, a pre-warm bill, a write) finishes in
+ * this time; anything still running after it is stopped here, with a log
+ * line, rather than by GitHub's cancel at timeout-minutes.
+ */
+export const WATCHDOG_GRACE_MINUTES = 15;
 
 /** A positive number of minutes from the environment, else the default. */
 function minutesFromEnv(name: string, fallback: number): number {
@@ -235,8 +243,19 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
       startTime.getTime() + minutesFromEnv('ETL_VOTES_BUDGET_MINUTES', 20) * 60_000,
       jobDeadline
     );
-    const extractedData = await extractRecentVotes(config, startTime, votesDeadline);
+    const votesReport: VoteExtractReport = { skippedForTime: 0, cutShort: [] };
+    const extractedData = await extractRecentVotes(config, startTime, votesDeadline, votesReport);
     result.extractedVotes = extractedData.length;
+    // What was fetched still loads. A cut-short fetch fails the run and keeps
+    // the freshness marker where it was: the site must not call the day
+    // complete while some of its roll calls are missing.
+    const votesComplete = votesReport.cutShort.length === 0;
+    if (!votesComplete) {
+      result.errors.push(
+        `Votes: time limit reached in ${votesReport.cutShort.join(', ')}; ` +
+        `${votesReport.skippedForTime} roll calls wait for the next run`
+      );
+    }
 
     if (extractedData.length === 0) {
       logger.warn('No vote events in window — continuing with introduced-bills phase');
@@ -298,6 +317,29 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
       statsResult = { membersProcessed: 0, errors: [message] };
       result.errors.push(`Stats computation: ${message}`);
       logger.warn('Stats computation failed', statsError);
+    }
+
+    // The freshness marker is written as soon as the votes and their stats
+    // are in: the bills, CRS, AI and pre-warm phases after this can take the
+    // rest of the hour, and the site's "updated" time is about the votes.
+    let markerFailed = false;
+    if (votesComplete && shouldMarkSuccessfulRun(loadResult, statsResult, config)) {
+      const markedAt = new Date();
+      try {
+        await markLastSuccessfulRun(config, markedAt);
+        logger.info('ETL metadata updated', { last_successful_run: markedAt.toISOString() });
+      } catch (metadataError) {
+        const message = metadataError instanceof Error ? metadataError.message : String(metadataError);
+        markerFailed = true;
+        result.errors.push(message);
+        logger.error('ETL metadata update failed', metadataError);
+      }
+    } else if (!config.dryRun) {
+      logger.warn('Skipping last_successful_run update: the votes were cut short or the votes load or stats had errors', {
+        votesCutShort: votesReport.cutShort,
+        loadErrors: loadResult.errors.length,
+        statsErrors: statsResult?.errors.length ?? 0,
+      });
     }
 
     // ===========================================
@@ -431,29 +473,14 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
     // FINAL SUMMARY
     // ===========================================
     result.endTime = new Date();
-    // The exit status reports every load; the freshness marker needs only the
-    // votes and their stats, which is what it tells the site about.
+    // The exit status reports every load and a cut-short vote fetch; the
+    // freshness marker (written after the stats) needed only the votes.
     result.success =
-      loadResult.errors.length === 0 && billsLoadErrors === 0 && (statsResult?.errors.length ?? 0) === 0;
-
-    if (shouldMarkSuccessfulRun(loadResult, statsResult, config)) {
-      try {
-        await markLastSuccessfulRun(config, result.endTime);
-        logger.info('ETL metadata updated', {
-          last_successful_run: result.endTime.toISOString(),
-        });
-      } catch (metadataError) {
-        const message = metadataError instanceof Error ? metadataError.message : String(metadataError);
-        result.errors.push(message);
-        result.success = false;
-        logger.error('ETL metadata update failed', metadataError);
-      }
-    } else if (!config.dryRun) {
-      logger.warn('Skipping last_successful_run update because the votes load or stats had errors', {
-        loadErrors: loadResult.errors.length,
-        statsErrors: statsResult?.errors.length ?? 0,
-      });
-    }
+      votesComplete &&
+      !markerFailed &&
+      loadResult.errors.length === 0 &&
+      billsLoadErrors === 0 &&
+      (statsResult?.errors.length ?? 0) === 0;
 
     const duration = (result.endTime.getTime() - result.startTime.getTime()) / 1000;
     logger.info('=== ETL PIPELINE COMPLETE ===', {
@@ -507,6 +534,17 @@ async function main(): Promise<void> {
     days: options.days,
     verbose: options.verbose,
   });
+
+  // The daily run ends itself shortly after its deadline (see
+  // WATCHDOG_GRACE_MINUTES), so GitHub never cancels it mid-write. The
+  // AI-only and explanation-backfill modes are long by design and have none.
+  if (!options.enrichOnly && !options.backfillExplanations) {
+    const limitMinutes = minutesFromEnv('ETL_JOB_BUDGET_MINUTES', 50) + WATCHDOG_GRACE_MINUTES;
+    setTimeout(() => {
+      console.error(`\n✗ ETL pipeline still running ${limitMinutes} minutes in; stopping it before the workflow limit`);
+      process.exit(1);
+    }, limitMinutes * 60_000).unref();
+  }
 
   try {
     const result = await runETLPipeline(options);

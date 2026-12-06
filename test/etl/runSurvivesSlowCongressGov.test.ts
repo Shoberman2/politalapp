@@ -8,8 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // its 60-minute limit. The day's roll calls had been fetched in three minutes
 // but were only written after that phase, so two days of votes never reached
 // the site, and neither did their stats.
-// Now the votes and their stats are written first, and every phase that waits
-// on Congress.gov stops by a deadline the job can still finish inside.
+// Now the votes, their stats and the freshness marker are written first, and
+// every phase that waits on Congress.gov stops by a deadline the job can
+// still finish inside.
 
 const state = vi.hoisted(() => ({
   events: [] as string[],
@@ -22,6 +23,9 @@ const state = vi.hoisted(() => ({
   votesLoadErrors: [] as string[],
   billsLoad: 'ok' as 'ok' | 'errors' | 'throws',
   marked: 0,
+  votesCutShort: false,
+  introBillId: '119-hr-9612',
+  billsLoaded: null as null | Map<string, Record<string, unknown>>,
 }))
 
 vi.mock('../../etl/utils.js', async (importOriginal) => ({
@@ -37,9 +41,16 @@ vi.mock('../../etl/utils.js', async (importOriginal) => ({
   }),
 }))
 vi.mock('../../etl/extractHouseVotes.js', () => ({
-  extractRecentVotes: async (_config: unknown, _now: Date, deadline: number) => {
+  extractRecentVotes: async (
+    _config: unknown, _now: Date, deadline: number,
+    report: { skippedForTime: number; cutShort: string[] },
+  ) => {
     state.events.push('extract votes')
     state.votesDeadline = deadline
+    if (state.votesCutShort) {
+      report.skippedForTime = 4
+      report.cutShort.push('House 119')
+    }
     return [
       {
         vote: {
@@ -60,8 +71,10 @@ vi.mock('../../etl/extractIntroducedBills.js', () => ({
     if (state.introFails) throw new Error('Congress API error: 502 Bad Gateway')
     return {
       bills: [{
-        id: '119-hr-9612', title: 'A Real Title Act', introduced_at: '2026-10-01', summary: null,
+        id: state.introBillId, title: 'A Real Title Act', introduced_at: '2026-10-01', summary: null,
         crs_summary: null, policy_area: null, source_url: 'https://www.congress.gov/x',
+        sponsor_bioguide_id: 'A000375', sponsor_name: 'Jodey Arrington', sponsor_party: 'R',
+        sponsor_state: 'TX', legislative_stage: 'passed_one',
       }],
       routings: [], cosponsors: [], unknownCommitteeCodes: [],
       stats: { listed: 1, unique: 1, detailed: 1, emitted: 1, routingsEmitted: 0, cosponsorsEmitted: 0, errors: [] },
@@ -75,6 +88,7 @@ vi.mock('../../etl/load.js', async (importOriginal) => ({
   loadToSupabase: async (data: { votes: unknown[]; rollCalls: Map<string, unknown>; bills: Map<string, unknown> }) => {
     const isVotes = data.rollCalls.size > 0
     state.events.push(isVotes ? 'load votes' : 'load bills')
+    if (!isVotes) state.billsLoaded = data.bills as never
     if (!isVotes && state.billsLoad === 'throws') throw new Error('fetch failed')
     const errors = isVotes
       ? [...state.votesLoadErrors]
@@ -116,7 +130,10 @@ vi.mock('@supabase/supabase-js', () => ({
   createClient: () => ({
     from: (table: string) => ({
       upsert: async () => {
-        if (table === 'etl_metadata') state.marked++
+        if (table === 'etl_metadata') {
+          state.marked++
+          state.events.push('marker')
+        }
         return { error: null }
       },
     }),
@@ -146,12 +163,15 @@ describe('daily ETL with a slow Congress.gov', () => {
     state.votesLoadErrors = []
     state.billsLoad = 'ok'
     state.marked = 0
+    state.votesCutShort = false
+    state.introBillId = '119-hr-9612'
+    state.billsLoaded = null
   })
   afterEach(() => {
     vi.unstubAllEnvs()
   })
 
-  it('writes the votes and their stats before anything waits on the bill listing', async () => {
+  it('writes the votes, their stats and the freshness marker before anything waits on the bill listing', async () => {
     const { runETLPipeline } = await import('../../etl/run.js')
     const result = await runETLPipeline(options)
 
@@ -160,6 +180,7 @@ describe('daily ETL with a slow Congress.gov', () => {
       'extract votes',
       'load votes',
       'stats 119',
+      'marker',
       'introduced bills',
       'load bills',
       'crs',
@@ -202,6 +223,32 @@ describe('daily ETL with a slow Congress.gov', () => {
     expect(result.errors).toContain('Bills load: fetch failed')
   })
 
+  it('loads the votes it has when the fetch is cut short, but keeps the marker where it was and fails', async () => {
+    state.votesCutShort = true
+    const { runETLPipeline } = await import('../../etl/run.js')
+    const result = await runETLPipeline(options)
+
+    expect(state.events.slice(0, 3)).toEqual(['extract votes', 'load votes', 'stats 119'])
+    expect(state.marked).toBe(0)
+    expect(result.success).toBe(false)
+    expect(result.errors).toContain('Votes: time limit reached in House 119; 4 roll calls wait for the next run')
+  })
+
+  it('a bill both feeds produce is written once, with the listing\'s title, sponsor and stage', async () => {
+    state.introBillId = '119-hr-3495'
+    const { runETLPipeline } = await import('../../etl/run.js')
+    await runETLPipeline(options)
+
+    const bill = state.billsLoaded?.get('119-hr-3495')
+    expect([...state.billsLoaded!.keys()]).toEqual(['119-hr-3495'])
+    expect(bill).toMatchObject({
+      title: 'A Real Title Act',
+      introduced_at: '2026-10-01',
+      sponsor_name: 'Jodey Arrington',
+      legislative_stage: 'passed_one',
+    })
+  })
+
   it('does not mark the run fresh when the votes themselves fail to write', async () => {
     state.votesLoadErrors = ['Votes upsert error: timeout']
     const { runETLPipeline } = await import('../../etl/run.js')
@@ -222,11 +269,12 @@ describe('daily ETL with a slow Congress.gov', () => {
     expect(state.enrichDeadline).toBe(jobDeadline)
     expect(state.prewarmDeadline).toBe(jobDeadline)
     expect(jobDeadline - start).toBe(50 * MINUTE)
-    // Work already running at the deadline may finish after it (one
-    // Congress.gov request, one pre-warm bill per worker, the run record):
-    // GitHub's limit has to sit well above it.
+    // Work already running at the deadline may finish after it; the process
+    // ends itself WATCHDOG_GRACE_MINUTES later. GitHub's limit has to leave
+    // room for that plus checkout and install.
+    const { WATCHDOG_GRACE_MINUTES } = await import('../../etl/run.js')
     expect(Number.isFinite(workflowTimeout)).toBe(true)
-    expect(jobDeadline - start).toBeLessThanOrEqual((workflowTimeout - 20) * MINUTE)
+    expect(jobDeadline - start + WATCHDOG_GRACE_MINUTES * MINUTE).toBeLessThanOrEqual((workflowTimeout - 10) * MINUTE)
 
     // The roll calls get 20 minutes to fetch.
     expect(state.votesDeadline! - start).toBe(20 * MINUTE)

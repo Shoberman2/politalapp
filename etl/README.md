@@ -230,11 +230,15 @@ Manual trigger available in GitHub Actions with custom parameters.
 what the site needs most, and every step that waits on Congress.gov or the AI
 providers stops starting new work by a deadline:
 
-1. Extract and transform the roll calls in the window. No new roll call is
-   fetched after 20 minutes (`ETL_VOTES_BUDGET_MINUTES`); the ones already
-   fetched are kept and the rest come with the next run.
+1. Extract and transform the roll calls in the window. The House may use the
+   first 60% of the 20-minute votes budget (`ETL_VOTES_BUDGET_MINUTES`,
+   `HOUSE_SHARE_OF_VOTES_BUDGET`); the Senate, read from senate.gov, always
+   gets the rest. No request starts and no failed request is retried after a
+   chamber's deadline; a roll call cut off halfway is dropped whole, and the
+   rest come with the next run.
 2. Write them: politicians, the bills they name, roll calls, member votes.
-3. Compute member and roll-call stats for those votes.
+3. Compute member and roll-call stats for those votes, then write
+   `last_successful_run`.
 4. List bills introduced or updated in the last 100 days and fetch their
    details, then write them with routings and cosponsors. No new Congress.gov
    request starts after 25 minutes (`ETL_INTRO_BILLS_BUDGET_MINUTES`), and a
@@ -242,27 +246,36 @@ providers stops starting new work by a deadline:
    are written with list-only data; the CRS step fills them in later.
 5. CRS summaries, AI summaries, then explanation pre-warm (its own 20-minute
    budget). None starts a new bill after the job deadline, 50 minutes after
-   the run began (`ETL_JOB_BUDGET_MINUTES`).
+   the run began (`ETL_JOB_BUDGET_MINUTES`), and an AI summary request is not
+   retried past it.
 
-Each Congress.gov request gives up after 60 seconds
-(`CONGRESS_REQUEST_TIMEOUT_MS` in `utils.ts`) instead of hanging until
-Cloudflare answers 502. Work already running at a deadline can finish after
-it, so the workflow's `timeout-minutes` (75) sits well above the job deadline.
+Each Congress.gov and senate.gov request gives up after 60 seconds
+(`CONGRESS_REQUEST_TIMEOUT_MS` in `utils.ts`, `SENATE_REQUEST_TIMEOUT_MS` in
+`extractHouseVotes.ts`), headers and body, instead of hanging until
+Cloudflare answers 502. So does each AI summary request
+(`AI_REQUEST_TIMEOUT_MS` in `enrichBillsWithAI.ts`). Work already running at
+a deadline can finish after it; 15 minutes after the job deadline
+(`WATCHDOG_GRACE_MINUTES`) the process ends itself with a log line, before
+the workflow's `timeout-minutes` (75). The `--enrich-only` and
+`--backfill-explanations` modes are long by design and have no watchdog.
 
-`last_successful_run` in `etl_metadata` is written when the votes and their
-stats were saved without errors. A failed bills write is still reported and
-still fails the workflow, but it does not hold back the freshness marker.
+`last_successful_run` in `etl_metadata` is written right after the stats,
+when every roll call in the window was fetched and the votes and their stats
+were saved without errors. Nothing after it (bills, CRS, AI, pre-warm) can
+hold it back. A failed bills write or a vote fetch cut short by its deadline
+still fails the workflow; a cut-short fetch also leaves the marker where it
+was, so the site never calls a day complete while roll calls are missing.
 
 On 2026-12-05 and 12-06 Congress.gov hangs stretched the bill listing from 5
 minutes to 43 and both runs were cancelled at the old 60-minute limit. The
 votes they had already fetched were never written, because the write came
 after the bill listing.
 
-When a batch of bills is written, every row carries the same sponsor and
-stage columns, from this run or from the stored row (`withUniformSponsorColumns`
-in `load.ts`). PostgREST fills a column a row lacks with NULL, so a bill
-without a sponsor this run used to lose its stored sponsor when it shared a
-batch with one that had one.
+A batch of bills is upserted in groups that share the same columns
+(`groupByColumns` in `load.ts`). PostgREST fills a column a row lacks with
+NULL, so a bill without a sponsor this run used to lose its stored sponsor
+when it shared a batch with one that had one. A stage of `unknown` (no
+recognizable latest action) never replaces a known stored stage.
 
 ## Database Schema
 

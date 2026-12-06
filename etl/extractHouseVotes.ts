@@ -35,6 +35,40 @@ import {
 } from './utils.js';
 import { normalizeStateCode } from './stateCodes.js';
 
+/** What the vote fetch left for the next run because of its time limit. */
+export interface VoteExtractReport {
+  /** Roll calls in the window that were not fetched before the deadline. */
+  skippedForTime: number;
+  /** Each chamber and Congress the deadline cut short, e.g. "House 119". */
+  cutShort: string[];
+}
+
+/**
+ * Share of the time left that the House may use. The Senate, read from
+ * senate.gov rather than Congress.gov, always gets the rest: seven House roll
+ * calls that time out three times each would otherwise use the whole budget
+ * and skip a healthy Senate feed.
+ */
+export const HOUSE_SHARE_OF_VOTES_BUDGET = 0.6;
+
+/** One senate.gov request, headers and body. */
+export const SENATE_REQUEST_TIMEOUT_MS = 60_000;
+
+class TimeLimitReached extends Error {}
+
+/** No request starts after the deadline. */
+function stopAt(deadline: number, what: string): void {
+  if (Date.now() >= deadline) throw new TimeLimitReached(`${what}: stopped at the time limit`);
+}
+
+/** A failed request is retried only while there is time left. */
+const retryBefore = (deadline: number) => () => Date.now() < deadline;
+
+function noteCutShort(report: VoteExtractReport, label: string, skipped: number): void {
+  report.skippedForTime += skipped;
+  if (!report.cutShort.includes(label)) report.cutShort.push(label);
+}
+
 // =============================================================================
 // API RESPONSE INTERFACES (Internal to this module)
 // =============================================================================
@@ -223,6 +257,8 @@ export async function extractRecentVotes(
    * Congress.gov cannot keep the votes it has from being written.
    */
   deadline: number = Number.POSITIVE_INFINITY,
+  /** Filled with what the deadline left for the next run. */
+  report: VoteExtractReport = { skippedForTime: 0, cutShort: [] },
 ): Promise<ExtractedVoteData[]> {
   const { fromDate, toDate } = getDateRange(config.daysBack, now);
   logger.info(`Extracting votes from ${fromDate} to ${toDate}`);
@@ -230,12 +266,16 @@ export async function extractRecentVotes(
   const extractedVotes: ExtractedVoteData[] = [];
   const current = getCurrentCongress(now);
   const earliest = getCurrentCongress(new Date(fromDate));
+  const begin = Date.now();
+  const houseDeadline = Number.isFinite(deadline)
+    ? begin + (deadline - begin) * HOUSE_SHARE_OF_VOTES_BUDGET
+    : deadline;
 
   // Fetch both Congresses when the lookback crosses the turnover, starting
   // with the newest so the per-run vote cap still prioritizes recent votes.
   for (let congress = current; congress >= earliest; congress--) {
-    extractedVotes.push(...await extractChamberVotes(config, 'house', congress, fromDate, toDate, deadline));
-    extractedVotes.push(...await extractChamberVotes(config, 'senate', congress, fromDate, toDate, deadline));
+    extractedVotes.push(...await extractChamberVotes(config, 'house', congress, fromDate, toDate, houseDeadline, report));
+    extractedVotes.push(...await extractChamberVotes(config, 'senate', congress, fromDate, toDate, deadline, report));
     if (extractedVotes.length >= config.maxVotesPerRun) break;
   }
 
@@ -262,16 +302,18 @@ async function extractChamberVotes(
   congress: number,
   fromDate: string,
   toDate: string,
-  deadline: number = Number.POSITIVE_INFINITY
+  deadline: number = Number.POSITIVE_INFINITY,
+  report: VoteExtractReport = { skippedForTime: 0, cutShort: [] }
 ): Promise<ExtractedVoteData[]> {
   const extractedVotes: ExtractedVoteData[] = [];
+  const label = `${chamber === 'house' ? 'House' : 'Senate'} ${congress}`;
 
   try {
     if (chamber === 'senate') {
-      return await extractSenateVotesFromXML(config, congress, fromDate, toDate, deadline);
+      return await extractSenateVotesFromXML(config, congress, fromDate, toDate, deadline, report);
     }
 
-    const voteList = await fetchVoteList(config.congressApiKey, chamber, congress);
+    const voteList = await fetchVoteList(config.congressApiKey, chamber, congress, deadline);
 
     logger.info(`Found ${voteList.length} ${chamber} votes for congress ${congress}`);
 
@@ -286,9 +328,11 @@ async function extractChamberVotes(
     );
 
     // Fetch details for each vote
-    for (const vote of filteredVotes) {
+    for (const [index, vote] of filteredVotes.entries()) {
       if (Date.now() >= deadline) {
-        logger.warn(`Time limit reached: keeping ${extractedVotes.length} ${chamber} votes, the rest wait for the next run`);
+        const left = filteredVotes.length - index;
+        noteCutShort(report, label, left);
+        logger.warn(`Time limit reached: keeping ${extractedVotes.length} ${chamber} votes; ${left} wait for the next run`);
         break;
       }
       try {
@@ -297,7 +341,8 @@ async function extractChamberVotes(
           chamber,
           congress,
           vote.session,
-          vote.number
+          vote.number,
+          deadline
         );
 
         if (voteData) {
@@ -309,11 +354,23 @@ async function extractChamberVotes(
 
         await sleep(100);
       } catch (error) {
+        if (error instanceof TimeLimitReached) {
+          // A roll call cut off halfway is dropped whole, never loaded partial.
+          const left = filteredVotes.length - index;
+          noteCutShort(report, label, left);
+          logger.warn(`Time limit reached during ${chamber} vote #${vote.number}: keeping ${extractedVotes.length}; ${left} wait for the next run`);
+          break;
+        }
         logger.error(`Failed to extract ${chamber} vote #${vote.number}`, error);
       }
     }
   } catch (error) {
-    logger.error(`Failed to extract ${chamber} votes`, error);
+    if (error instanceof TimeLimitReached) {
+      noteCutShort(report, label, 0);
+      logger.warn(`Time limit reached before the ${chamber} vote list was read`);
+    } else {
+      logger.error(`Failed to extract ${chamber} votes`, error);
+    }
   }
 
   return extractedVotes;
@@ -397,9 +454,16 @@ async function extractSenateVotesFromXML(
   congress: number,
   fromDate: string,
   toDate: string,
-  deadline: number = Number.POSITIVE_INFINITY
+  deadline: number = Number.POSITIVE_INFINITY,
+  report: VoteExtractReport = { skippedForTime: 0, cutShort: [] }
 ): Promise<ExtractedVoteData[]> {
   const extractedVotes: ExtractedVoteData[] = [];
+  const label = `Senate ${congress}`;
+  if (Date.now() >= deadline) {
+    noteCutShort(report, label, 0);
+    logger.warn('Time limit reached before the Senate votes were read');
+    return extractedVotes;
+  }
 
   // Congress.gov caps /member at 250 per page; ~537 members means 3 pages.
   // MEMBER_FETCH_MAX is a runaway guard, not an expected bound.
@@ -420,6 +484,7 @@ async function extractSenateVotesFromXML(
     // through the whole list.
     const members: any[] = [];
     for (let offset = 0; offset < MEMBER_FETCH_MAX; offset += MEMBER_PAGE_SIZE) {
+      stopAt(deadline, 'senator lookup');
       const page = await retry(() =>
         // NOT currentMember=true. A senator who left mid-Congress still cast
         // every vote up to their last day; excluding them is what forced their
@@ -427,7 +492,8 @@ async function extractSenateVotesFromXML(
         fetchCongressApi<any>(`/member/congress/${congress}`, config.congressApiKey, {
           limit: MEMBER_PAGE_SIZE,
           offset,
-        })
+        }),
+        3, 1000, retryBefore(deadline)
       );
       const batch = page.members || [];
       members.push(...batch);
@@ -495,11 +561,16 @@ async function extractSenateVotesFromXML(
 
   // Check both sessions (1 = odd year, 2 = even year)
   for (const session of [1, 2]) {
+    if (Date.now() >= deadline) {
+      noteCutShort(report, label, 0);
+      logger.warn(`Time limit reached before Senate session ${session} was read`);
+      break;
+    }
     try {
       const listUrl = `https://www.senate.gov/legislative/LIS/roll_call_lists/vote_menu_${congress}_${session}.xml`;
       logger.info(`Fetching Senate vote list: ${listUrl}`);
 
-      const listResponse = await fetch(listUrl);
+      const listResponse = await fetch(listUrl, { signal: AbortSignal.timeout(SENATE_REQUEST_TIMEOUT_MS) });
       if (!listResponse.ok) {
         logger.warn(`Senate session ${session} vote list returned ${listResponse.status}`);
         continue;
@@ -564,15 +635,17 @@ async function extractSenateVotesFromXML(
       logger.info(`${filteredEntries.length} Senate votes in date range`);
 
       // Fetch individual vote XMLs for member positions
-      for (const entry of filteredEntries) {
+      for (const [index, entry] of filteredEntries.entries()) {
         if (Date.now() >= deadline) {
-          logger.warn(`Time limit reached: keeping ${extractedVotes.length} Senate votes, the rest wait for the next run`);
+          const left = filteredEntries.length - index;
+          noteCutShort(report, label, left);
+          logger.warn(`Time limit reached: keeping ${extractedVotes.length} Senate votes; ${left} wait for the next run`);
           break;
         }
         try {
           const voteNum = entry.number;
           const voteUrl = `https://www.senate.gov/legislative/LIS/roll_call_votes/vote${congress}${session}/vote_${congress}_${session}_${voteNum}.xml`;
-          const response = await fetch(voteUrl);
+          const response = await fetch(voteUrl, { signal: AbortSignal.timeout(SENATE_REQUEST_TIMEOUT_MS) });
           if (!response.ok) continue;
           const xml = await response.text();
 
@@ -678,7 +751,8 @@ async function extractSenateVotesFromXML(
 async function fetchVoteList(
   apiKey: string,
   chamber: 'house' | 'senate',
-  congress: number
+  congress: number,
+  deadline: number = Number.POSITIVE_INFINITY
 ): Promise<Array<{ number: number; session: number; date: string; url: string }>> {
   const allVotes: Array<{ number: number; session: number; date: string; url: string }> = [];
   let offset = 0;
@@ -686,12 +760,14 @@ async function fetchVoteList(
   const endpoint = chamber === 'house' ? 'house-vote' : 'senate-vote';
 
   while (true) {
+    stopAt(deadline, `${chamber} vote list`);
     const response = await retry(() =>
       fetchCongressApi<any>(
         `/${endpoint}/${congress}`,
         apiKey,
         { offset, limit }
-      )
+      ),
+      3, 1000, retryBefore(deadline)
     );
 
     // New API uses different response keys per chamber
@@ -732,7 +808,8 @@ async function extractSingleVote(
   chamber: 'house' | 'senate',
   congress: number,
   session: number,
-  rollNumber: number
+  rollNumber: number,
+  deadline: number = Number.POSITIVE_INFINITY
 ): Promise<ExtractedVoteData | null> {
   const endpoint = chamber === 'house' ? 'house-vote' : 'senate-vote';
 
@@ -741,7 +818,8 @@ async function extractSingleVote(
     fetchCongressApi<any>(
       `/${endpoint}/${congress}/${session}/${rollNumber}`,
       apiKey
-    )
+    ),
+    3, 1000, retryBefore(deadline)
   );
 
   const detail = detailResponse.houseRollCallVote || detailResponse.senateRollCallVote;
@@ -756,7 +834,8 @@ async function extractSingleVote(
     chamber,
     congress,
     session,
-    rollNumber
+    rollNumber,
+    deadline
   );
 
   if (memberVotes.length === 0) {
@@ -807,7 +886,8 @@ async function fetchVotePositions(
   chamber: 'house' | 'senate',
   congress: number,
   session: number,
-  rollNumber: number
+  rollNumber: number,
+  deadline: number = Number.POSITIVE_INFINITY
 ): Promise<CongressMemberVote[]> {
   const allPositions: CongressMemberVote[] = [];
   let offset = 0;
@@ -815,12 +895,14 @@ async function fetchVotePositions(
   const endpoint = chamber === 'house' ? 'house-vote' : 'senate-vote';
 
   while (true) {
+    stopAt(deadline, `${chamber} vote #${rollNumber} members`);
     const response = await retry(() =>
       fetchCongressApi<any>(
         `/${endpoint}/${congress}/${session}/${rollNumber}/members`,
         apiKey,
         { offset, limit }
-      )
+      ),
+      3, 1000, retryBefore(deadline)
     );
 
     const data =
