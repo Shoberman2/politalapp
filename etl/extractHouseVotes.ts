@@ -64,6 +64,12 @@ function stopAt(deadline: number, what: string): void {
 /** A failed request is retried only while there is time left. */
 const retryBefore = (deadline: number) => () => Date.now() < deadline;
 
+/** A request that ran out of time: our deadline, or a request timeout. */
+function isTimeUp(error: unknown): boolean {
+  const name = (error as { name?: string } | null)?.name;
+  return error instanceof TimeLimitReached || name === 'TimeoutError' || name === 'AbortError';
+}
+
 function noteCutShort(report: VoteExtractReport, label: string, skipped: number): void {
   report.skippedForTime += skipped;
   if (!report.cutShort.includes(label)) report.cutShort.push(label);
@@ -361,13 +367,19 @@ async function extractChamberVotes(
           logger.warn(`Time limit reached during ${chamber} vote #${vote.number}: keeping ${extractedVotes.length}; ${left} wait for the next run`);
           break;
         }
+        if (isTimeUp(error)) {
+          // Timed out on every attempt: missing, so the run is not complete.
+          noteCutShort(report, label, 1);
+          logger.warn(`${chamber} vote #${vote.number} timed out; it waits for the next run`);
+          continue;
+        }
         logger.error(`Failed to extract ${chamber} vote #${vote.number}`, error);
       }
     }
   } catch (error) {
-    if (error instanceof TimeLimitReached) {
+    if (isTimeUp(error)) {
       noteCutShort(report, label, 0);
-      logger.warn(`Time limit reached before the ${chamber} vote list was read`);
+      logger.warn(`Time ran out before the ${chamber} vote list was read`);
     } else {
       logger.error(`Failed to extract ${chamber} votes`, error);
     }
@@ -556,6 +568,9 @@ async function extractSenateVotesFromXML(
       );
     }
   } catch (error) {
+    // Without the lookup, Senate positions cannot be attributed. A lookup
+    // that ran out of time leaves the run incomplete, so the next one redoes it.
+    if (isTimeUp(error)) noteCutShort(report, label, 0);
     logger.error('Failed to build senator lookup, Senate votes will have missing bioguideIds', error);
   }
 
@@ -733,10 +748,12 @@ async function extractSenateVotesFromXML(
           logger.debug(`Extracted senate vote #${voteNum}: ${entry.question}`);
           await sleep(200); // Be polite to senate.gov
         } catch (error) {
+          if (isTimeUp(error)) noteCutShort(report, label, 1);
           logger.error(`Failed to extract senate vote #${entry.number}`, error);
         }
       }
     } catch (error) {
+      if (isTimeUp(error)) noteCutShort(report, label, 0);
       logger.error(`Failed to extract senate session ${session} votes`, error);
     }
   }

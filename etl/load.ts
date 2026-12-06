@@ -263,8 +263,10 @@ export function mergeBillRow(
   if (b.sponsor_party != null) row.sponsor_party = b.sponsor_party;
   if (b.sponsor_state != null) row.sponsor_state = b.sponsor_state;
   // 'unknown' (no recognizable latest action) carries no information, so it
-  // never replaces a known stored stage such as 'enacted'.
-  if (b.legislative_stage != null && !(b.legislative_stage === 'unknown' && existing?.legislative_stage)) {
+  // is written only for a new bill. For a stored one it is left out, which
+  // keeps whatever stage is stored when the upsert lands, including one the
+  // sponsor backfill wrote after this run read the row.
+  if (b.legislative_stage != null && !(b.legislative_stage === 'unknown' && existing)) {
     row.legislative_stage = b.legislative_stage;
   }
   return row;

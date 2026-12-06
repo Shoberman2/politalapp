@@ -373,6 +373,8 @@ export async function retry<T>(
         const delay = baseDelayMs * Math.pow(2, attempt - 1);
         logger.debug(`Retrying in ${delay}ms...`);
         await sleep(delay);
+        // Asked again after the wait: a deadline can pass during it.
+        if (!shouldRetry(lastError)) break;
       }
     }
   }

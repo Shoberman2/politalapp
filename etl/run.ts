@@ -123,6 +123,14 @@ export async function markLastSuccessfulRun(
  */
 export const WATCHDOG_GRACE_MINUTES = 15;
 
+/**
+ * ETL_TIME_LIMITS=off turns every deadline and the watchdog off. For runs
+ * whose own workflow limit is hours, like the 600-day procedural backfill.
+ */
+export function timeLimitsOn(): boolean {
+  return process.env.ETL_TIME_LIMITS !== 'off';
+}
+
 /** A positive number of minutes from the environment, else the default. */
 function minutesFromEnv(name: string, fallback: number): number {
   const value = Number(process.env[name]);
@@ -233,16 +241,17 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
     // slow Congress.gov shortens the run instead of killing it. On 2026-12-05
     // and 12-06 a failing Congress.gov stretched the bill listing from 5
     // minutes to 43; both runs were cancelled before any vote was written.
-    const jobDeadline = startTime.getTime() + minutesFromEnv('ETL_JOB_BUDGET_MINUTES', 50) * 60_000;
+    const jobDeadline = timeLimitsOn()
+      ? startTime.getTime() + minutesFromEnv('ETL_JOB_BUDGET_MINUTES', 50) * 60_000
+      : Number.POSITIVE_INFINITY;
 
     // ===========================================
     // EXTRACT PHASE
     // ===========================================
     logger.info('=== EXTRACT PHASE ===');
-    const votesDeadline = Math.min(
-      startTime.getTime() + minutesFromEnv('ETL_VOTES_BUDGET_MINUTES', 20) * 60_000,
-      jobDeadline
-    );
+    const votesDeadline = timeLimitsOn()
+      ? Math.min(startTime.getTime() + minutesFromEnv('ETL_VOTES_BUDGET_MINUTES', 20) * 60_000, jobDeadline)
+      : Number.POSITIVE_INFINITY;
     const votesReport: VoteExtractReport = { skippedForTime: 0, cutShort: [] };
     const extractedData = await extractRecentVotes(config, startTime, votesDeadline, votesReport);
     result.extractedVotes = extractedData.length;
@@ -352,10 +361,9 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
     logger.info('=== INTRODUCED BILLS PHASE ===');
     let introPayload: TransformedData | null = null;
     try {
-      const introDeadline = Math.min(
-        Date.now() + minutesFromEnv('ETL_INTRO_BILLS_BUDGET_MINUTES', 25) * 60_000,
-        jobDeadline
-      );
+      const introDeadline = timeLimitsOn()
+        ? Math.min(Date.now() + minutesFromEnv('ETL_INTRO_BILLS_BUDGET_MINUTES', 25) * 60_000, jobDeadline)
+        : Number.POSITIVE_INFINITY;
       const intro = await extractIntroducedBills(config, {
         congress: getCurrentCongress(startTime),
         deadline: introDeadline,
@@ -538,7 +546,7 @@ async function main(): Promise<void> {
   // The daily run ends itself shortly after its deadline (see
   // WATCHDOG_GRACE_MINUTES), so GitHub never cancels it mid-write. The
   // AI-only and explanation-backfill modes are long by design and have none.
-  if (!options.enrichOnly && !options.backfillExplanations) {
+  if (!options.enrichOnly && !options.backfillExplanations && timeLimitsOn()) {
     const limitMinutes = minutesFromEnv('ETL_JOB_BUDGET_MINUTES', 50) + WATCHDOG_GRACE_MINUTES;
     setTimeout(() => {
       console.error(`\n✗ ETL pipeline still running ${limitMinutes} minutes in; stopping it before the workflow limit`);

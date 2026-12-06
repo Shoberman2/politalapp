@@ -286,6 +286,22 @@ describe('daily ETL with a slow Congress.gov', () => {
     expect(introDeadline - Date.now()).toBeLessThanOrEqual(25 * MINUTE)
   })
 
+  it('ETL_TIME_LIMITS=off (the 600-day backfill) sets no deadline at all', async () => {
+    vi.stubEnv('ETL_TIME_LIMITS', 'off')
+    const { runETLPipeline } = await import('../../etl/run.js')
+    await runETLPipeline(options)
+
+    expect(state.votesDeadline).toBe(Number.POSITIVE_INFINITY)
+    expect(state.introOptions!.deadline).toBe(Number.POSITIVE_INFINITY)
+    expect(state.crsDeadline).toBe(Number.POSITIVE_INFINITY)
+    expect(state.prewarmDeadline).toBe(Number.POSITIVE_INFINITY)
+  })
+
+  it('the 600-day procedural backfill runs with time limits off', () => {
+    const workflow = readFileSync(resolve(__dirname, '../../.github/workflows/etl-procedural-backfill.yml'), 'utf8')
+    expect(workflow).toMatch(/ETL_TIME_LIMITS:\s*'off'/)
+  })
+
   it('reads both budgets from the environment', async () => {
     vi.stubEnv('ETL_JOB_BUDGET_MINUTES', '20')
     vi.stubEnv('ETL_INTRO_BILLS_BUDGET_MINUTES', '30')

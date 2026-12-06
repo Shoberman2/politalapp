@@ -235,6 +235,9 @@ describe('upsertBills merges onto the stored row', () => {
       data: [
         { id: '119-hr-4', title: 'Enacted Act', introduced_at: '2025-02-01', summary: null, crs_summary: null, policy_area: null,
           legislative_stage: 'enacted' },
+        // Read with no stage; the sponsor backfill may write one before our upsert lands.
+        { id: '119-hr-6', title: 'Stageless Act', introduced_at: '2025-02-01', summary: null, crs_summary: null, policy_area: null,
+          legislative_stage: null },
       ],
       error: null,
     })
@@ -242,10 +245,12 @@ describe('upsertBills merges onto the stored row', () => {
     await load([
       stubBill({ id: '119-hr-4', title: 'Enacted Act', legislative_stage: 'unknown' }),
       stubBill({ id: '119-hr-5', title: 'New Act', legislative_stage: 'unknown' }),
+      stubBill({ id: '119-hr-6', title: 'Stageless Act', legislative_stage: 'unknown' }),
     ])
 
     const rows = upsertedRows()
     expect(rows.find((r) => r.id === '119-hr-4')).not.toHaveProperty('legislative_stage')
+    expect(rows.find((r) => r.id === '119-hr-6')).not.toHaveProperty('legislative_stage')
     expect(rows.find((r) => r.id === '119-hr-5')).toMatchObject({ legislative_stage: 'unknown' })
   })
 

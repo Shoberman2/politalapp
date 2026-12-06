@@ -9,6 +9,8 @@ const congressApi = vi.hoisted(() => ({
   // When set, a House roll call's detail answers with a real vote and moves
   // the clock here, as a slow Congress.gov would.
   detailMovesClockTo: null as null | number,
+  // When set, every House roll-call detail request times out.
+  detailTimesOut: false,
 }))
 const clock = vi.hoisted(() => ({ now: 0 }))
 const ai = vi.hoisted(() => ({ calls: 0 }))
@@ -28,6 +30,9 @@ vi.mock('../../etl/utils.js', async (importOriginal) => ({
       }
     }
     if (endpoint.startsWith('/member')) return { members: [] }
+    if (congressApi.detailTimesOut && /^\/house-vote\/119\/2\/\d+$/.test(endpoint)) {
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+    }
     if (congressApi.detailMovesClockTo != null && /^\/house-vote\/119\/2\/\d+$/.test(endpoint)) {
       clock.now = congressApi.detailMovesClockTo
       return {
@@ -61,6 +66,7 @@ describe('deadlines on roll calls and AI summaries', () => {
   afterEach(() => {
     congressApi.calls.length = 0
     congressApi.detailMovesClockTo = null
+    congressApi.detailTimesOut = false
     ai.calls = 0
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
@@ -129,6 +135,38 @@ describe('deadlines on roll calls and AI summaries', () => {
       '/house-vote/119/2/330',
       '/house-vote/119/2/331',
     ])
+  })
+
+  // REGRESSION (round-3 review, 2026-12-06): a roll call whose request timed
+  // out was logged and dropped, and the run still counted as complete, so the
+  // freshness marker moved on with that roll call missing.
+  it('a House roll call that times out counts as missing', async () => {
+    congressApi.detailTimesOut = true
+    stubFetch()
+    const { extractRecentVotes } = await import('../../etl/extractHouseVotes')
+    const report = { skippedForTime: 0, cutShort: [] as string[] }
+    await extractRecentVotes(config, new Date('2026-12-06T06:00:00Z'), Number.POSITIVE_INFINITY, report)
+
+    expect(report.cutShort).toEqual(['House 119'])
+    expect(report.skippedForTime).toBe(2)
+  })
+
+  it('a Senate roll call that times out counts as missing', async () => {
+    const menu = `<vote_summary><votes><vote>
+      <vote_number>00300</vote_number><vote_date>04-Dec</vote_date>
+      <issue>H.R. 1</issue><question>On Passage</question><result>Passed</result>
+    </vote></votes></vote_summary>`
+    vi.stubGlobal('fetch', async (url: string) => {
+      const u = String(url)
+      if (u.includes('vote_menu_119_2')) return new Response(menu, { status: 200 })
+      if (u.includes('vote_119_2_00300')) throw new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+      return new Response('not found', { status: 404 })
+    })
+    const { extractRecentVotes } = await import('../../etl/extractHouseVotes')
+    const report = { skippedForTime: 0, cutShort: [] as string[] }
+    await extractRecentVotes(config, new Date('2026-12-06T06:00:00Z'), Number.POSITIVE_INFINITY, report)
+
+    expect(report.cutShort).toContain('Senate 119')
   })
 
   it('starts no AI summary after the deadline', async () => {

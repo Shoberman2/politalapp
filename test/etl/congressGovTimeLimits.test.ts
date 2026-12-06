@@ -172,6 +172,19 @@ describe('a Congress.gov request', () => {
     expect(utils.CONGRESS_REQUEST_TIMEOUT_MS).toBe(60_000)
   })
 
+  // REGRESSION (round-3 review): retry() asked whether to retry before its
+  // backoff wait and then started the next attempt even if the deadline had
+  // passed during the wait.
+  it('retry() asks again after its backoff wait, so no attempt starts past a deadline', async () => {
+    const utils = await vi.importActual<typeof import('../../etl/utils.js')>('../../etl/utils.js')
+    const deadline = Date.now() + 10
+    let attempts = 0
+    await expect(
+      utils.retry(async () => { attempts++; throw new Error('503') }, 3, 30, () => Date.now() < deadline)
+    ).rejects.toThrow('503')
+    expect(attempts).toBe(1)
+  })
+
   it('treats a timeout as transient, so retry() tries again', async () => {
     const utils = await vi.importActual<typeof import('../../etl/utils.js')>('../../etl/utils.js')
     const timeout = new DOMException('The operation was aborted due to timeout', 'TimeoutError')

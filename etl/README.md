@@ -258,6 +258,14 @@ a deadline can finish after it; 15 minutes after the job deadline
 (`WATCHDOG_GRACE_MINUTES`) the process ends itself with a log line, before
 the workflow's `timeout-minutes` (75). The `--enrich-only` and
 `--backfill-explanations` modes are long by design and have no watchdog.
+`ETL_TIME_LIMITS=off` turns every deadline and the watchdog off; the
+600-day procedural backfill (`etl-procedural-backfill.yml`, 180-minute
+limit) sets it. `retry()` asks again after its backoff wait, so no attempt
+starts after a deadline that passed during the wait.
+
+A roll call whose requests time out on every attempt counts as missing, the
+same as one the deadline cut off, and so does a senator lookup that runs out
+of time (without it Senate positions cannot be attributed).
 
 `last_successful_run` in `etl_metadata` is written right after the stats,
 when every roll call in the window was fetched and the votes and their stats
@@ -275,7 +283,8 @@ A batch of bills is upserted in groups that share the same columns
 (`groupByColumns` in `load.ts`). PostgREST fills a column a row lacks with
 NULL, so a bill without a sponsor this run used to lose its stored sponsor
 when it shared a batch with one that had one. A stage of `unknown` (no
-recognizable latest action) never replaces a known stored stage.
+recognizable latest action) is written only for a new bill, never over a
+stored one.
 
 ## Database Schema
 
