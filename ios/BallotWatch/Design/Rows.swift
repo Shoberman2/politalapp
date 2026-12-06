@@ -116,11 +116,13 @@ struct VoteBlock: View {
                     VStack(alignment: .leading, spacing: 6) { billTitle; voteLine(first); description }
                 }
             } else {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 1) {
                     // The first line supplies the equivalent VoiceOver action.
                     button(first) { billTitle }.accessibilityHidden(true)
-                    ForEach([first] + additional) { line in
-                        button(line) { voteLine(line).frame(minHeight: 40, alignment: .leading) }
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach([first] + additional) { line in
+                            button(line) { voteLine(line).padding(.vertical, 5) }
+                        }
                     }
                     if gist != nil || loadingGist {
                         button(first) { description }.accessibilityHidden(true)

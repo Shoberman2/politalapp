@@ -29,6 +29,48 @@ final class VoteGistTests: XCTestCase {
         XCTAssertEqual(vote.gist(cached: [:]), Glossary.entry("cloture")!.def + " An executive resolution on nominations.")
     }
 
+    private func titledVote(_ raw: String, _ billID: String = "119-hres-1679") -> ProfileVote {
+        let source = row(billID)
+        return ProfileVote(vote: source.vote, call: source.call, stats: nil, fallbackTitle: raw)
+    }
+
+    func testSenateDisapprovalResolutionPreservesQuotedSubject() {
+        let title = "A joint resolution providing for congressional disapproval under chapter 8 of title 5, United States Code, of the rule submitted by the Environmental Protection Agency relating to “California State Nonroad Engine Pollution Control Standards; Commercial Harbor Craft”."
+        let expected = "Overturning the Environmental Protection Agency rule on “California State Nonroad Engine Pollution Control Standards; Commercial Harbor Craft”"
+        XCTAssertEqual(titledVote(title, "119-sjres-210").title, expected)
+        // The stored Senate title omits “to” before the opening quote.
+        XCTAssertEqual(titledVote(title.replacingOccurrences(of: "relating to", with: "relating"), "119-sjres-210").title, expected)
+    }
+
+    func testHouseDisapprovalResolutionNamesAgencyAndSubject() {
+        let title = "Providing for congressional disapproval under chapter 8 of title 5, United States Code, of the FINAL RULE submitted by Treasury with respect to Capital Standards."
+        XCTAssertEqual(titledVote(title, "119-hjres-12").title, "Overturning the Treasury rule on Capital Standards")
+    }
+
+    func testDisapprovalResolutionEntitledAndAgencyOnly() {
+        let base = "Congressional disapproval under chapter 8 of title 5, United States Code, of the rule submitted by the Department of Labor"
+        XCTAssertEqual(titledVote(base + " entitled \"Retirement Security\".").title,
+                       "Overturning the Department of Labor rule on \"Retirement Security\"")
+        XCTAssertEqual(titledVote(base + ".").title, "Overturning a Department of Labor rule")
+    }
+
+    func testHouseRulesListOneThreeOrFiveDistinctMeasuresInOrder() {
+        let base = "Providing for consideration of the bill (H.R. 11142)"
+        XCTAssertEqual(titledVote(base).title, "House rules for debating H.R. 11142")
+        let three = base + ", the resolution (H.J. Res. 12), and the bill (S. 500)"
+        XCTAssertEqual(titledVote(three).title, "House rules for debating H.R. 11142, H.J.Res. 12 and S. 500")
+        let five = three + ", the bill (H.R. 3495), and the bill (H.R. 5012), including debate on (H.R. 11142)."
+        XCTAssertEqual(titledVote(five).title, "House rules for debating H.R. 11142, H.J.Res. 12, S. 500 and 2 more")
+    }
+
+    func testOtherTitlesUseTidyAndPlaceholdersKeepBillDisplay() {
+        let noNumbers = "Providing for consideration of a question of privilege."
+        XCTAssertEqual(titledVote(noNumbers).title, BillsFormat.tidy(noNumbers))
+        XCTAssertEqual(titledVote("American Franchise Act").title, "American Franchise Act")
+        XCTAssertEqual(titledVote("To improve retirement security.").title, "Improve retirement security")
+        XCTAssertEqual(titledVote("SJRES 210", "119-sjres-210").title, "S.J.Res. 210")
+    }
+
     private func groupedVote(_ roll: String, _ bill: String?, _ day: String) -> ProfileVote {
         let vote = BallotWatchAPI.VoteWithBill(politicianID: "B000490", billID: nil, rollCallID: roll,
                                                positionRaw: "Yea", votedAt: day, sourceURL: nil, bill: nil)

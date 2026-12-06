@@ -295,14 +295,25 @@ final class PoliticianDetailModel: ObservableObject {
         return groups
     }
 
-    static func voteDateLabel(_ date: Date, weekday: Bool, now: Date = .now, calendar: Calendar) -> String {
+    private static func makeVoteDateFormatter(_ format: String) -> DateFormatter {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        let sameYear = calendar.isDate(date, equalTo: now, toGranularity: .year)
-        formatter.dateFormat = (weekday ? "EEE, " : "") + "MMM d" + (sameYear ? "" : ", yyyy")
-        return formatter.string(from: date)
+        formatter.calendar = voteCalendar
+        formatter.timeZone = voteCalendar.timeZone
+        formatter.dateFormat = format
+        return formatter
+    }
+
+    private static let weekdayFormatter = makeVoteDateFormatter("EEE, MMM d")
+    private static let monthDayFormatter = makeVoteDateFormatter("MMM d")
+
+    static func voteDateLabel(_ date: Date, weekday: Bool, now: Date = .now, calendar: Calendar) -> String {
+        let formatter = weekday ? weekdayFormatter : monthDayFormatter
+        if formatter.calendar.identifier != calendar.identifier { formatter.calendar = calendar }
+        if formatter.timeZone != calendar.timeZone { formatter.timeZone = calendar.timeZone }
+        let label = formatter.string(from: date)
+        if calendar.isDate(date, equalTo: now, toGranularity: .year) { return label }
+        return "\(label), \(calendar.component(.year, from: date))"
     }
 
     var name: String { profile?.directOrderName ?? politician.name }

@@ -1,5 +1,44 @@
 import SwiftUI
 
+enum ProfileBillTitle {
+    private static let disapproval = try! NSRegularExpression(
+        pattern: #"^(?:a joint resolution )?(?:providing for )?congressional disapproval under chapter 8 of title 5, United States Code, of the (?:final )?rule submitted by (?:the )?(.+?)(?: (?:relating to|entitled|with respect to|relating(?= ["“])) (.+?))?\.?$"#,
+        options: [.caseInsensitive]
+    )
+    private static let measureNumber = try! NSRegularExpression(
+        pattern: #"\(\s*([hs](?:[.\s]*(?:r|j[.\s]*res|con[.\s]*res|res))?)[.\s]*(\d+)\s*\)"#,
+        options: [.caseInsensitive]
+    )
+
+    static func format(_ raw: String, key: BillKey?) -> String {
+        let tidy = BillsFormat.tidy(raw)
+        // Match the full source before tidy's 200-character display limit.
+        let title = raw.trimmed as NSString
+        let range = NSRange(location: 0, length: title.length)
+        if let match = disapproval.firstMatch(in: title as String, range: range) {
+            let agency = title.substring(with: match.range(at: 1))
+            let subject = match.range(at: 2)
+            if subject.location == NSNotFound { return "Overturning a \(agency) rule" }
+            return "Overturning the \(agency) rule on \(title.substring(with: subject))"
+        }
+        guard title.lowercased.hasPrefix("providing for consideration of "), let key else { return tidy }
+        var seen = Set<String>()
+        var measures: [String] = []
+        for match in measureNumber.matches(in: title as String, range: range) {
+            let type = title.substring(with: match.range(at: 1)).lowercased().filter(\.isLetter)
+            guard BillKey.typeLabels[type] != nil, let number = Int(title.substring(with: match.range(at: 2))) else { continue }
+            let display = BillKey(congress: key.congress, type: type, number: number).display
+            if seen.insert(display).inserted { measures.append(display) }
+        }
+        guard !measures.isEmpty else { return tidy }
+        var listed = Array(measures.prefix(3))
+        if measures.count > 3 { listed.append("\(measures.count - 3) more") }
+        let last = listed.removeLast()
+        let names = listed.isEmpty ? last : listed.joined(separator: ", ") + " and " + last
+        return "House rules for debating " + names
+    }
+}
+
 struct ProfileVote: Identifiable {
     let vote: BallotWatchAPI.VoteWithBill
     let call: RollCall?
@@ -19,7 +58,7 @@ struct ProfileVote: Identifiable {
         if let billID {
             let key = BillKey(id: billID)
             return [vote.bill?.title, fallbackTitle].compactMap { $0 }.first { BillKey.isRealTitle($0, for: key) }
-                ?? key?.display ?? billID
+                .map { ProfileBillTitle.format($0, key: key) } ?? key?.display ?? billID
         }
         return subjectParts.first ?? call?.question ?? "Recorded vote"
     }
