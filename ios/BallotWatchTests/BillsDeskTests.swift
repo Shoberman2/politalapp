@@ -53,25 +53,28 @@ final class BillsDeskModelTests: XCTestCase {
         XCTAssertEqual(model.items.map(\.id), ["119-hr-1"])
     }
 
-    /// Switching tabs cancels the load. That is not an error, not a reason to
-    /// fall back to the database, and not a reason to skip Congress.gov next
-    /// time; the tab loads again when it reappears.
+    /// Switching tabs cancels the tab's task. That is not an error, not a
+    /// reason to fall back to the database, and not a reason to skip
+    /// Congress.gov next time; the tab loads again when it reappears.
     func testCancelledLoadIsNotAnErrorAndLoadsAgainOnReturn() async throws {
         let calls = Calls()
         let bill = try liveBill(5)
         let model = BillsDeskModel(sources: .init(
             liveList: { _, _, _, _ in
                 calls.live += 1
-                if calls.live == 1 { throw URLError(.cancelled) }
+                // The first time, Congress.gov is still answering when the
+                // reader leaves the tab.
+                if calls.live == 1 { try await Task.sleep(for: .seconds(30)) }
                 return [bill]
             },
             sponsors: { _ in [] },
-            // The same cancelled task cancels this read too, which is how the
-            // old code ended on "Failed to load bills: cancelled".
-            archive: { _, _, _, _ in calls.archive += 1; throw URLError(.cancelled) }
+            // A cancelled task fails this read at once, as URLSession does.
+            archive: { _, _, _, _ in calls.archive += 1; try Task.checkCancellation(); return [] }
         ))
 
-        await model.loadIfNeeded()
+        let tab = Task { await model.loadIfNeeded() }
+        tab.cancel()
+        await tab.value
 
         XCTAssertNil(model.error, "A cancelled load must not show \"Failed to load bills: cancelled\"")
         XCTAssertTrue(model.isLoading, "The spinner stays until the tab reappears and loads")
@@ -84,6 +87,50 @@ final class BillsDeskModelTests: XCTestCase {
         XCTAssertNil(model.error)
         XCTAssertFalse(model.isLoading)
         XCTAssertEqual(model.items.map(\.id), ["119-hr-5"])
+    }
+
+    /// Pull to refresh swaps the list for the spinner, and SwiftUI cancels a
+    /// `.refreshable` action whose view goes away. The reload still finishes.
+    func testRefreshFinishesWhenItsTaskIsCancelled() async throws {
+        let calls = Calls()
+        let first = try liveBill(5)
+        let second = try liveBill(6)
+        let model = BillsDeskModel(sources: .init(
+            liveList: { _, _, _, _ in
+                calls.live += 1
+                try Task.checkCancellation()
+                return calls.live == 1 ? [first] : [second]
+            },
+            sponsors: { _ in [] },
+            archive: { _, _, _, _ in calls.archive += 1; try Task.checkCancellation(); return [] }
+        ))
+        await model.loadIfNeeded()
+        XCTAssertEqual(model.items.map(\.id), ["119-hr-5"])
+
+        let pull = Task { await model.refresh() }
+        pull.cancel()
+        await pull.value
+
+        XCTAssertEqual(model.items.map(\.id), ["119-hr-6"])
+        XCTAssertNil(model.error)
+        XCTAssertFalse(model.isLoading)
+    }
+
+    /// A URLError.cancelled that does not come from a cancelled task (a
+    /// cancelled sign-in challenge on public Wi-Fi) is a failure like any
+    /// other: the database copy shows.
+    func testCancelledURLErrorOutsideACancelledTaskShowsTheDatabaseCopy() async {
+        let model = BillsDeskModel(sources: .init(
+            liveList: { _, _, _, _ in throw URLError(.cancelled) },
+            sponsors: { _ in [] },
+            archive: { _, _, _, _ in [self.dbBill("119-hr-2")] }
+        ))
+
+        await model.loadIfNeeded()
+
+        XCTAssertNil(model.error)
+        XCTAssertFalse(model.isLoading)
+        XCTAssertEqual(model.items.map(\.id), ["119-hr-2"])
     }
 
     /// When the database copy fails too, the reader still gets the error and

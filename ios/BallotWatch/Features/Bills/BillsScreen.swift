@@ -507,10 +507,19 @@ final class BillsDeskModel: ObservableObject {
         guard !started else { return }
         started = true
         await fetchBills(reset: true)
+        // Switching tabs cancels the tab's `.task`. With nothing loaded yet,
+        // load again when the tab next appears.
+        if Task.isCancelled && items.isEmpty && error == nil { started = false }
     }
 
     func refresh() async {
-        if isSearchMode { await runSearch() } else { await fetchBills(reset: true) }
+        if isSearchMode {
+            await runSearch()
+        } else {
+            // In its own task: the reload swaps the list for the spinner, and
+            // SwiftUI cancels a `.refreshable` action whose view goes away.
+            await Task { await self.fetchBills(reset: true) }.value
+        }
     }
 
     func resetAll() {
@@ -563,6 +572,7 @@ final class BillsDeskModel: ObservableObject {
                     // the bylines, as the web's enrichBillsWithSponsorsFromDb.
                     let ids = live.compactMap(\.id)
                     let rows = (try? await sources.sponsors(ids)) ?? []
+                    try Task.checkCancellation()
                     let byID = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
                     newItems = live.compactMap { bill in
                         BillsListItem(live: bill, sponsor: bill.id.flatMap { byID[$0] })
@@ -594,19 +604,20 @@ final class BillsDeskModel: ObservableObject {
             error = nil
         } catch {
             if Self.isCancellation(error) {
-                // Switching tabs cancels the tab's load. That is not an
-                // error to show: with nothing on screen yet, load again
-                // when the tab next appears.
+                // The tab went away mid-load: not an error to show.
+                // loadIfNeeded loads again when the tab reappears.
                 cancelled = true
-                if items.isEmpty { started = false }
                 return
             }
             self.error = "Failed to load bills: \((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)"
         }
     }
 
+    /// Only a cancelled task counts. A URLError.cancelled on its own (a
+    /// cancelled sign-in challenge on hotel Wi-Fi, say) is a failure, and
+    /// the database copy should still show.
     private static func isCancellation(_ error: Error) -> Bool {
-        Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled
+        Task.isCancelled || error is CancellationError
     }
 
     // MARK: Search
