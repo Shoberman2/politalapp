@@ -195,9 +195,28 @@ struct MembersCongressTerm: Decodable, Hashable {
 // MARK: - Congress numbering
 
 enum MembersCongress {
-    /// Web `CONGRESS_MAX` and `BILL_CONGRESS_MIN` (src/utils/congressUtil.ts).
-    static let current = 119
+    /// The Congress in session, from January 3 (UTC) of odd years: the
+    /// same rule as `FloorWeb.currentCongress` and the web's
+    /// `getCurrentCongress` (shared/congressCalendar.js).
+    static var current: Int { FloorWeb.currentCongress() }
+    /// Web `BILL_CONGRESS_MIN` (src/utils/congressUtil.ts).
     static let historyFloor = 107
+
+    /// How long after January 3 a new Congress's term rows may still be
+    /// arriving, so a member's open row from the previous Congress counts.
+    static let changeoverGrace: TimeInterval = 60 * 86_400
+
+    /// Of a member's open terms (no end date), the Congress they serve in now:
+    /// the current one, or, in the first 60 days of a new Congress while its
+    /// rows arrive, the one before it. Nil otherwise, so a departed member's
+    /// unclosed historical row is never shown as current.
+    static func servingCongress(openTerms congresses: [Int], now: Date = Date()) -> Int? {
+        let current = FloorWeb.currentCongress(now)
+        if congresses.contains(current) { return current }
+        let previous = current - 1
+        let inChangeover = FloorWeb.currentCongress(now.addingTimeInterval(-changeoverGrace)) == previous
+        return inChangeover && congresses.contains(previous) ? previous : nil
+    }
 
     static func startYear(_ congress: Int) -> Int { 2025 + (congress - 119) * 2 }
     static func endYear(_ congress: Int) -> Int { startYear(congress) + 2 }

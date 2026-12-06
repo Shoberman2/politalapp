@@ -1284,6 +1284,9 @@ final class PoliticianDetailModel: ObservableObject {
 
         var rows: [Raw] = []
         if !terms.isEmpty {
+            let serving = MembersCongress.servingCongress(
+                openTerms: terms.filter { $0.termEnd == nil }.compactMap(\.congress)
+            )
             rows = terms.compactMap { t in
                 guard let congress = t.congress, congress >= MembersCongress.historyFloor else { return nil }
                 let start = MembersCongress.year(from: t.termStart) ?? MembersCongress.startYear(congress)
@@ -1293,7 +1296,7 @@ final class PoliticianDetailModel: ObservableObject {
                 let seat = t.district.map { "\(state)-\($0)" } ?? state
                 let note = [chamberName(t.chamber), party, seat].filter { !$0.isEmpty }.joined(separator: " · ")
                 return Raw(congress: congress, years: "\(start)-\(end)", chamber: chamberName(t.chamber), note: note,
-                           isCurrent: t.termEnd == nil && congress == MembersCongress.current)
+                           isCurrent: t.termEnd == nil && congress == serving)
             }
         } else if let profile {
             rows = profile.terms
@@ -1310,7 +1313,8 @@ final class PoliticianDetailModel: ObservableObject {
                     let note = [chamberName(t.chamber), party, seat].filter { !$0.isEmpty }.joined(separator: " · ")
                     return Raw(congress: congress, years: "\(start)-\(end.map(String.init) ?? "present")",
                                chamber: chamberName(t.chamber), note: note,
-                               isCurrent: t.endYear == nil && (congress == nil || congress == MembersCongress.current))
+                               isCurrent: t.endYear == nil
+                                   && (congress == nil || MembersCongress.servingCongress(openTerms: [congress!]) != nil))
                 }
         }
         return rows.enumerated().map { index, row in
