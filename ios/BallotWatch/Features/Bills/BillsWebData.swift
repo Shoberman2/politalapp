@@ -206,7 +206,9 @@ enum BillsCongressGov {
 // MARK: - Shared helpers (ported from the web utils)
 
 enum BillsFormat {
-    static let congressMax = 119
+    /// The Congress in session today (the 120th from January 3, 2027): the
+    /// Bills tab's default and the newest one in its picker.
+    static var congressMax: Int { FloorWeb.currentCongress() }
     static let congressMin = 107
 
     /// `formatCongressLabel`: "119th Congress (2025-2027)".
@@ -329,6 +331,20 @@ enum BillsStatus: Equatable {
         else if text.contains("committee") { self = .committee }
         else if text.contains("introduced") { self = .introduced }
         else { self = .progress }
+    }
+
+    /// The database copy keeps no latest-action text, only the stage the
+    /// ETL derived from it (shared/legislativeStage.ts). A bill passes its
+    /// own chamber first, so "passed one chamber" is the chamber of its number.
+    init(stage: String?, chamber: Chamber?) {
+        switch stage {
+        case "enacted": self = .law
+        case "passed_both": self = .both
+        case "passed_one": self = chamber == .senate ? .passedSenate : .passedHouse
+        case "referred", "subcommittee", "committee": self = .committee
+        case "introduced": self = .introduced
+        default: self = .progress // floor, dead, unknown, or none recorded
+        }
     }
 
     /// The glossary entry that explains this stage in plain English.

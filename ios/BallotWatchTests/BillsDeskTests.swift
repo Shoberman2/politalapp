@@ -228,6 +228,76 @@ final class BillsDeskModelTests: XCTestCase {
         XCTAssertTrue(model.error?.hasPrefix("Failed to load bills") ?? false)
         XCTAssertFalse(model.isLoading)
     }
+
+    /// Typing on while a search is in flight cancels it. PostgREST reports
+    /// that cancel as a transport error, which used to show "Search failed:
+    /// cancelled" until the newer search came back.
+    func testANewerKeystrokeCancelsTheSearchWithoutAnError() async {
+        final class Searches { var started: [String] = []; var cancelled = false }
+        let searches = Searches()
+        let model = BillsDeskModel(sources: .init(
+            liveList: { _, _, _, _ in [] },
+            sponsors: { _ in [] },
+            archive: { _, _, _, _ in [] },
+            search: { query, _, _, _, _ in
+                searches.started.append(query)
+                if query == "wa" {
+                    do { try await Task.sleep(for: .seconds(30)) } catch {
+                        searches.cancelled = true
+                        throw PostgRESTError.transport(URLError(.cancelled))
+                    }
+                }
+                try await Task.sleep(for: .milliseconds(100))
+                return [self.dbBill("119-hr-7")]
+            }
+        ))
+
+        model.query = "wa"
+        for _ in 0..<200 where searches.started.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(searches.started, ["wa"])
+
+        model.query = "water"
+        for _ in 0..<200 where !searches.cancelled { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(searches.cancelled)
+        // The cancelled search's catch runs well before the newer search's
+        // 300 ms debounce and 100 ms read are done.
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertNil(model.error, "A cancelled search must not show \"Search failed\"")
+
+        for _ in 0..<200 where model.items.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(searches.started, ["wa", "water"])
+        XCTAssertEqual(model.items.map(\.id), ["119-hr-7"])
+        XCTAssertNil(model.error)
+        XCTAssertFalse(model.isSearching)
+    }
+
+    /// Pull to refresh while searching: a cancelled refresh gesture still
+    /// finishes the search instead of leaving "searching..." up.
+    func testRefreshingASearchFinishesWhenItsTaskIsCancelled() async {
+        final class Count { var n = 0 }
+        let count = Count()
+        let model = BillsDeskModel(sources: .init(
+            liveList: { _, _, _, _ in [] },
+            sponsors: { _ in [] },
+            archive: { _, _, _, _ in [] },
+            search: { _, _, _, _, _ in
+                count.n += 1
+                try Task.checkCancellation()
+                return [self.dbBill(count.n == 1 ? "119-hr-7" : "119-hr-8")]
+            }
+        ))
+        model.query = "water"
+        for _ in 0..<200 where model.items.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(model.items.map(\.id), ["119-hr-7"])
+
+        let pull = Task { await model.refresh() }
+        pull.cancel()
+        await pull.value
+
+        XCTAssertEqual(model.items.map(\.id), ["119-hr-8"])
+        XCTAssertFalse(model.isSearching)
+        XCTAssertNil(model.error)
+    }
 }
 
 /// The Bills tab waits `listTimeout` for the first page of Congress.gov's

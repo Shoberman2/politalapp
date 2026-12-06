@@ -174,8 +174,15 @@ struct BillsListItem: Identifiable, Hashable {
     let sponsorName: String?
     let sponsorParty: String?
     let sponsorState: String?
+    /// The database copy's stage; nil for Congress.gov rows.
+    let legislativeStage: String?
 
-    var status: BillsStatus { BillsStatus(latestAction: latestActionText) }
+    var status: BillsStatus {
+        if latestActionText == nil, let legislativeStage {
+            return BillsStatus(stage: legislativeStage, chamber: chamber)
+        }
+        return BillsStatus(latestAction: latestActionText)
+    }
     var chamber: Chamber? { key?.chamber }
 
     init(bill: Bill) {
@@ -189,6 +196,7 @@ struct BillsListItem: Identifiable, Hashable {
         sponsorName = bill.sponsorName
         sponsorParty = bill.sponsorParty
         sponsorState = bill.sponsorState
+        legislativeStage = bill.legislativeStage
     }
 
     init?(live: BillsCongressGov.ListBill, sponsor: Bill?) {
@@ -203,6 +211,7 @@ struct BillsListItem: Identifiable, Hashable {
         sponsorName = sponsor?.sponsorBioguideID == nil ? nil : sponsor?.sponsorName
         sponsorParty = sponsor?.sponsorBioguideID == nil ? nil : sponsor?.sponsorParty
         sponsorState = sponsor?.sponsorBioguideID == nil ? nil : sponsor?.sponsorState
+        legislativeStage = nil
     }
 }
 
@@ -402,11 +411,14 @@ struct BillsDeskSources {
     var sponsors: (_ ids: [String]) async throws -> [Bill]
     /// The database copy: past Congresses, and the fallback for the current one.
     var archive: (_ congress: Int?, _ type: String?, _ limit: Int, _ offset: Int) async throws -> [Bill]
+    /// Title and bill-number search over the database.
+    var search: (_ query: String, _ congress: Int?, _ type: String?, _ limit: Int, _ offset: Int) async throws -> [Bill] = { _, _, _, _, _ in [] }
 
     static let live = BillsDeskSources(
         liveList: { try await BillsCongressGov.list(congress: $0, type: $1, limit: $2, offset: $3) },
         sponsors: { try await BallotWatchAPI.bills(ids: $0) },
-        archive: { try await BallotWatchAPI.searchBills(query: nil, congress: $0, billType: $1, limit: $2, offset: $3) }
+        archive: { try await BallotWatchAPI.searchBills(query: nil, congress: $0, billType: $1, limit: $2, offset: $3) },
+        search: { try await BallotWatchAPI.searchBills(query: $0, congress: $1, billType: $2, limit: $3, offset: $4) }
     )
 }
 
@@ -514,11 +526,12 @@ final class BillsDeskModel: ObservableObject {
     }
 
     func refresh() async {
+        // In its own task: the reload swaps the list for the spinner, and
+        // SwiftUI cancels a `.refreshable` action whose view goes away. A
+        // cancelled search would leave "searching..." up.
         if isSearchMode {
-            await runSearch()
+            await Task { await self.runSearch() }.value
         } else {
-            // In its own task: the reload swaps the list for the spinner, and
-            // SwiftUI cancels a `.refreshable` action whose view goes away.
             await Task { await self.fetchBills(reset: true) }.value
         }
     }
@@ -639,18 +652,17 @@ final class BillsDeskModel: ObservableObject {
         let billType = self.billType
         isSearching = true
         do {
-            let results = try await BallotWatchAPI.searchBills(
-                query: term, congress: congress, billType: billType, limit: 100, offset: 0
-            )
+            let results = try await sources.search(term, congress, billType, 100, 0)
             guard term == query.trimmed, congress == self.congress, billType == self.billType else { return }
             items = results.map(BillsListItem.init(bill:))
             hasMore = false
             offset = results.count
             error = nil
-        } catch is CancellationError {
-            return
         } catch {
-            if (error as? URLError)?.code == .cancelled { return }
+            // A newer keystroke cancelled this search, and the search it
+            // started owns the results. PostgREST reports the cancel as a
+            // transport error, so the task's state decides, as in fetchBills.
+            if Self.isCancellation(error) { return }
             self.error = "Search failed: \((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)"
         }
         isSearching = false
