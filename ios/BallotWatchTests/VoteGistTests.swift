@@ -36,7 +36,7 @@ final class VoteGistTests: XCTestCase {
 
     func testSenateDisapprovalResolutionPreservesQuotedSubject() {
         let title = "A joint resolution providing for congressional disapproval under chapter 8 of title 5, United States Code, of the rule submitted by the Environmental Protection Agency relating to “California State Nonroad Engine Pollution Control Standards; Commercial Harbor Craft”."
-        let expected = "Overturning the Environmental Protection Agency rule on “California State Nonroad Engine Pollution Control Standards; Commercial Harbor Craft”"
+        let expected = "Overturning the EPA rule on “California State Nonroad Engine Pollution Control Standards; Commercial Harbor Craft”"
         XCTAssertEqual(titledVote(title, "119-sjres-210").title, expected)
         // The stored Senate title omits “to” before the opening quote.
         XCTAssertEqual(titledVote(title.replacingOccurrences(of: "relating to", with: "relating"), "119-sjres-210").title, expected)
@@ -52,6 +52,23 @@ final class VoteGistTests: XCTestCase {
         XCTAssertEqual(titledVote(base + " entitled \"Retirement Security\".").title,
                        "Overturning the Department of Labor rule on \"Retirement Security\"")
         XCTAssertEqual(titledVote(base + ".").title, "Overturning a rule from the Department of Labor")
+    }
+
+    func testCRAOnlyDropsTrailingDocumentTypesAndKeepsTheClosingQuote() {
+        let base = "Congressional disapproval under chapter 8 of title 5, United States Code, of the rule submitted by the Environmental Protection Agency"
+        let subject = "“California standards; Final Rule; Commercial Harbor Craft Regulations"
+        let suffix = "; Notice of Decision; FINAL RULE.; Interim Final Rule; Direct Final Rule; Request for Authorization; Opportunity for Public Hearing and Comment!”"
+        XCTAssertEqual(titledVote(base + " entitled " + subject + suffix).title, "Overturning the EPA rule on " + subject + "”")
+        XCTAssertEqual(titledVote(base).title, "Overturning a rule from the EPA")
+    }
+
+    func testCRAKeepsSingleSegmentAndRequiresExactDocumentType() {
+        let base = "Congressional disapproval under chapter 8 of title 5, United States Code, of the rule submitted by the Department of Labor entitled "
+        for subject in ["\"Final Rule\"", "Benefits; Proposed Final Rule", "Benefits; Notice of Decision Regarding Pensions"] {
+            XCTAssertEqual(titledVote(base + subject).title, "Overturning the Department of Labor rule on " + subject)
+        }
+        XCTAssertEqual(titledVote(base + "\"Final Rule; Notice of Decision\"").title,
+                       "Overturning the Department of Labor rule on \"Final Rule\"")
     }
 
     func testHouseRulesListOneThreeOrFiveDistinctMeasuresInOrder() {

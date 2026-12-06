@@ -10,16 +10,38 @@ enum ProfileBillTitle {
         options: [.caseInsensitive]
     )
 
+    private static let documentTypes: Set<String> = [
+        "notice of decision", "final rule", "interim final rule", "direct final rule",
+        "request for authorization", "opportunity for public hearing and comment",
+    ]
+
+    private static func ruleSubject(_ subject: String) -> String {
+        var segments = subject.components(separatedBy: "; ")
+        let closingQuotes: [Character: Character] = ["“": "”", "‘": "’", "\"": "\"", "'": "'"]
+        let closingQuote = subject.first.flatMap { closingQuotes[$0] }
+        while segments.count > 1, let last = segments.last {
+            let name = last.replacingOccurrences(of: #"[\p{P}\s]+$"#, with: "", options: .regularExpression)
+            guard documentTypes.contains(name.lowercased()) else { break }
+            segments.removeLast()
+        }
+        let shortened = segments.joined(separator: "; ")
+        if shortened != subject, let closingQuote, subject.last == closingQuote {
+            return shortened + String(closingQuote)
+        }
+        return shortened
+    }
+
     static func format(_ raw: String, key: BillKey?) -> String {
         let tidy = BillsFormat.tidy(raw)
         // Match the full source before tidy's 200-character display limit.
         let title = raw.trimmed as NSString
         let range = NSRange(location: 0, length: title.length)
         if let match = disapproval.firstMatch(in: title as String, range: range) {
-            let agency = title.substring(with: match.range(at: 1))
+            let agencyName = title.substring(with: match.range(at: 1))
+            let agency = agencyName.caseInsensitiveCompare("Environmental Protection Agency") == .orderedSame ? "EPA" : agencyName
             let subject = match.range(at: 2)
             if subject.location == NSNotFound { return "Overturning a rule from the \(agency)" }
-            return "Overturning the \(agency) rule on \(title.substring(with: subject))"
+            return "Overturning the \(agency) rule on \(ruleSubject(title.substring(with: subject)))"
         }
         guard title.lowercased.hasPrefix("providing for consideration of "), let key else { return tidy }
         var seen = Set<String>()

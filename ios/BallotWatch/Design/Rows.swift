@@ -134,7 +134,7 @@ struct VoteBlock: View {
     }
 
     private var billTitle: some View {
-        Text(title).font(Typo.rowTitle).foregroundStyle(theme.ink).lineLimit(3)
+        Text(title).font(Typo.rowTitle).foregroundStyle(theme.ink).lineLimit(4)
             .allowsTightening(size.isAccessibilitySize)
             .fixedSize(horizontal: false, vertical: true)
     }
