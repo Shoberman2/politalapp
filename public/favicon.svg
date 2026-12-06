@@ -1,14 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#1e3a5f"/>
-      <stop offset="100%" stop-color="#0f1f3a"/>
-    </linearGradient>
-  </defs>
+  <style>
+    .tile { fill: #ffffff; }
+    .mark { fill: #111111; }
+    @media (prefers-color-scheme: dark) {
+      .tile { fill: #111110; }
+      .mark { fill: #e8e6e1; }
+    }
+  </style>
   <!-- Background -->
-  <rect width="32" height="32" rx="6" fill="url(#bg)"/>
-  <!-- Same Capitol building as logo, scaled from 200x110 to fit in ~28x16 centered -->
-  <g fill="white" transform="translate(2, 7) scale(0.14)">
+  <rect class="tile" width="32" height="32" rx="6"/>
+  <!-- Same Capitol as the app icon: 200 units wide scaled to 28px, centered -->
+  <g class="mark" transform="translate(2, 9.4) scale(0.14)">
     <!-- Statue of Freedom on top -->
     <rect x="98" y="0" width="4" height="8" rx="1"/>
     <circle cx="100" cy="0" r="2.5"/>
@@ -28,8 +30,6 @@
     <rect x="104" y="50" width="3.5" height="28"/>
     <rect x="114" y="50" width="3.5" height="28"/>
     <rect x="124" y="50" width="3.5" height="28"/>
-    <!-- Central building body behind columns -->
-    <rect x="75" y="50" width="50" height="28" opacity="0.3"/>
     <!-- Central entablature -->
     <rect x="68" y="78" width="64" height="4" rx="1"/>
     <!-- Left wing -->
