@@ -18,7 +18,7 @@ enum ProfileBillTitle {
         if let match = disapproval.firstMatch(in: title as String, range: range) {
             let agency = title.substring(with: match.range(at: 1))
             let subject = match.range(at: 2)
-            if subject.location == NSNotFound { return "Overturning a \(agency) rule" }
+            if subject.location == NSNotFound { return "Overturning a rule from the \(agency)" }
             return "Overturning the \(agency) rule on \(title.substring(with: subject))"
         }
         guard title.lowercased.hasPrefix("providing for consideration of "), let key else { return tidy }

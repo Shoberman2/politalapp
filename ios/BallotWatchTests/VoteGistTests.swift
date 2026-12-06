@@ -51,7 +51,7 @@ final class VoteGistTests: XCTestCase {
         let base = "Congressional disapproval under chapter 8 of title 5, United States Code, of the rule submitted by the Department of Labor"
         XCTAssertEqual(titledVote(base + " entitled \"Retirement Security\".").title,
                        "Overturning the Department of Labor rule on \"Retirement Security\"")
-        XCTAssertEqual(titledVote(base + ".").title, "Overturning a Department of Labor rule")
+        XCTAssertEqual(titledVote(base + ".").title, "Overturning a rule from the Department of Labor")
     }
 
     func testHouseRulesListOneThreeOrFiveDistinctMeasuresInOrder() {
