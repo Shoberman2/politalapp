@@ -116,6 +116,14 @@ export async function loadToSupabase(
   result.votesInserted = voteResult.count;
   result.errors.push(...voteResult.errors);
 
+  // Votes are insert-only, so a vote keeps the bill_id it was first loaded
+  // with. When a roll call names its bill only on a later run, copy that bill
+  // onto the roll call's votes that have none. The API and /mcp already read
+  // the roll call's bill, so a failure here is a warning, not a failed run.
+  const linkResult = await fillVoteBillIds(supabase, Array.from(data.rollCalls.values()));
+  if (linkResult.count > 0) logger.info(`Linked ${linkResult.count} votes to their roll call's bill`);
+  for (const message of linkResult.errors) logger.warn(message);
+
   // Bill enrichment (sponsor/routings/cosponsors) — strict order per eng-review D19.
   // bills upsert above must complete BEFORE we touch routings or cosponsors,
   // because both FK back to bills(id). The sequential awaits enforce this.
@@ -447,6 +455,41 @@ async function upsertRollCalls(
       const message = error instanceof Error ? error.message : String(error);
       result.errors.push(`Roll calls batch error: ${message}`);
       logger.error('Roll calls batch error', error);
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Sets bill_id on the votes of each roll call that names a bill, only where
+ * the vote has none. Never overwrites a vote's existing bill.
+ */
+export async function fillVoteBillIds(
+  supabase: SupabaseClient,
+  rollCalls: RollCall[]
+): Promise<LoadOperationResult> {
+  const result: LoadOperationResult = { count: 0, errors: [] };
+  const byBill = new Map<string, string[]>();
+  for (const r of rollCalls) {
+    if (!r.bill_id) continue;
+    byBill.set(r.bill_id, [...(byBill.get(r.bill_id) ?? []), r.id]);
+  }
+
+  for (const [billId, ids] of byBill) {
+    for (const batch of chunk(ids, 100)) {
+      try {
+        const { count, error } = await supabase
+          .from('votes')
+          .update({ bill_id: billId }, { count: 'exact' })
+          .in('roll_call_id', batch)
+          .is('bill_id', null);
+        if (error) result.errors.push(`Vote bill links for ${billId}: ${error.message}`);
+        else result.count += count ?? 0;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        result.errors.push(`Vote bill links for ${billId}: ${message}`);
+      }
     }
   }
 
