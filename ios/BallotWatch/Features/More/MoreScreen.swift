@@ -6,6 +6,7 @@ struct MoreScreen: View {
     @EnvironmentObject private var auth: AuthStore
     @EnvironmentObject private var userData: UserData
     @Environment(\.theme) private var theme
+    @AppStorage(AppAppearance.key) private var appearance = AppAppearance.light
     @State private var showingAuth = false
     @State private var confirmingDelete = false
     @State private var deleteError: String?
@@ -16,6 +17,17 @@ struct MoreScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     InfoSection { accountSection }
+                    InfoSection {
+                        HStack {
+                            Text("Appearance").font(Typo.body)
+                            Spacer()
+                            Picker("Appearance", selection: $appearance) {
+                                Text("Light").tag(AppAppearance.light)
+                                Text("Dark").tag(AppAppearance.dark)
+                            }
+                            .labelsHidden()
+                        }
+                    }
                     if !userData.followedMembers.isEmpty { InfoSection { followingSection } }
                     if !userData.watchedBills.isEmpty { InfoSection { watchingSection } }
                     InfoSection { learnSection }

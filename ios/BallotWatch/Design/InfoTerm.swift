@@ -49,7 +49,7 @@ struct InfoTerm: View {
                         .font(Typo.bodySMMedium)
                         .foregroundStyle(theme.text)
                     Text(text)
-                        .font(Typo.bodySM)
+                        .plainType(.secondary)
                         .foregroundStyle(theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

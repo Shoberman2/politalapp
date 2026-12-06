@@ -1,108 +1,116 @@
 import SwiftUI
 
-// Typography ported from DESIGN.md (2026-10-06: Inter for display and body,
-// no serif, no italic accents). Two families, each with a job:
-//
-//   Inter       — everything readable. Headlines are 600; display sizes use
-//                 Inter Display, the optical cut the web gets from
-//                 `font-optical-sizing: auto`, which also carries the tighter
-//                 headline spacing.
-//   Geist Mono  — data. Vote counts, bill numbers, percentages, dates.
-//
-// Everything scales with Dynamic Type via `relativeTo:`, which the web app
-// gets for free from rem units and the app would otherwise lose.
-
 enum FontFamily {
-    static let display      = "InterDisplay-SemiBold"
-    static let sans         = "Inter-Regular"
-    static let sansMedium   = "Inter-Medium"
-    static let sansSemibold = "Inter-SemiBold"
+    static let display      = "Geist-SemiBold"
+    static let sans         = "Geist-Regular"
+    static let sansMedium   = "Geist-Medium"
+    static let sansSemibold = "Geist-SemiBold"
     static let mono         = "GeistMono-Regular"
     static let monoMedium   = "GeistMono-Medium"
     static let monoSemibold = "GeistMono-SemiBold"
 }
 
 enum Typo {
-    // MARK: Display — Inter Display 600
+    static let display = PlainType.display.font
+    static let lede = PlainType.lede.font
+    static let heading = PlainType.heading.font
+    static let body = PlainType.body.font
+    static let rowTitle = Font.custom(FontFamily.sansSemibold, size: 17, relativeTo: .body)
+    static let secondary = PlainType.secondary.font
+    static let meta = PlainType.meta.font
+    static let fine = PlainType.fine.font
+    static let figure = PlainType.figure.font
 
-    /// Landing hero. 52px on web; trimmed to 44 on phone where line length is
-    /// short enough that the web size would only fit two or three words.
-    static let displayXL = Font.custom(FontFamily.display, size: 44, relativeTo: .largeTitle)
-    /// Page titles.
-    static let display   = Font.custom(FontFamily.display, size: 34, relativeTo: .largeTitle)
-    static let h1        = Font.custom(FontFamily.display, size: 28, relativeTo: .title)
-    static let h2        = Font.custom(FontFamily.display, size: 22, relativeTo: .title2)
+    // Existing screens adopt the new scale through their original names.
+    static let displayXL = display
+    static let h1 = display
+    static let h2 = heading
+    static let h3 = heading
+    static let headline = rowTitle
+    static let bodyMedium = inter(17, 500)
+    static let bodySM = secondary
+    static let bodySMMedium = inter(16, 500, relativeTo: .callout)
+    static let caption = fine
+    static let captionMedium = inter(13, 500, relativeTo: .caption)
+    static let micro = fine
+    static let mono = mono(14)
+    static let monoSM = mono(13, relativeTo: .caption)
+    static let monoMicro = monoSM
+    static let monoMedium = mono(14, 500)
+    static let monoData = mono(17, 600, relativeTo: .body)
+    static let monoLarge = figure
+    static let kicker = meta
 
-    // MARK: UI headings — Inter 600
-    static let h3        = Font.custom(FontFamily.sansSemibold, size: 18, relativeTo: .title3)
-    static let headline  = Font.custom(FontFamily.sansSemibold, size: 16, relativeTo: .headline)
-
-    // MARK: Body — Inter 400, labels 500
-    static let body      = Font.custom(FontFamily.sans, size: 16, relativeTo: .body)
-    static let bodyMedium = Font.custom(FontFamily.sansMedium, size: 16, relativeTo: .body)
-    static let bodySM    = Font.custom(FontFamily.sans, size: 14, relativeTo: .subheadline)
-    static let bodySMMedium = Font.custom(FontFamily.sansMedium, size: 14, relativeTo: .subheadline)
-    static let caption   = Font.custom(FontFamily.sans, size: 13, relativeTo: .caption)
-    static let captionMedium = Font.custom(FontFamily.sansMedium, size: 13, relativeTo: .caption)
-    static let micro     = Font.custom(FontFamily.sansMedium, size: 12, relativeTo: .caption2)
-
-    // MARK: Data — Geist Mono
-    static let mono      = Font.custom(FontFamily.mono, size: 13, relativeTo: .footnote)
-    static let monoSM    = Font.custom(FontFamily.mono, size: 12, relativeTo: .caption)
-    static let monoMicro = Font.custom(FontFamily.mono, size: 11, relativeTo: .caption2)
-    static let monoMedium = Font.custom(FontFamily.monoMedium, size: 13, relativeTo: .footnote)
-    static let monoData  = Font.custom(FontFamily.monoSemibold, size: 15, relativeTo: .body)
-    /// Big tallies — the "218–210" on a vote card.
-    static let monoLarge = Font.custom(FontFamily.monoSemibold, size: 22, relativeTo: .title2)
-
-    /// Small caps-style eyebrow label. Mono, tracked out, uppercase at the call
-    /// site — the newspaper kicker above a headline.
-    static let kicker    = Font.custom(FontFamily.monoMedium, size: 11, relativeTo: .caption2)
-
-    // MARK: Web sizes
-    //
-    // The website's CSS sets type in px; these take the same numbers so a
-    // screen can be ported rule by rule. Pair display sizes with
-    // `.webTracking(_:size:)` for the CSS letter-spacing in em.
-
-    /// Inter at a CSS size and weight (400, 500 or 600). 600 at 22px and up
-    /// uses Inter Display, which is what optical sizing picks on the web.
     static func inter(_ size: CGFloat, _ weight: Int = 400, relativeTo style: Font.TextStyle = .body) -> Font {
-        let name: String
-        switch weight {
-        case ..<450: name = FontFamily.sans
-        case ..<550: name = FontFamily.sansMedium
-        default: name = size >= 22 ? FontFamily.display : FontFamily.sansSemibold
-        }
-        return Font.custom(name, size: size, relativeTo: style)
+        let face = weight < 450 ? FontFamily.sans : weight < 550 ? FontFamily.sansMedium : FontFamily.sansSemibold
+        return .custom(face, size: max(13, size), relativeTo: style)
     }
 
-    /// Geist Mono at a CSS size and weight (400, 500 or 600).
-    /// Numbers, codes and small labels. The app sets them in Inter with
-    /// fixed-width digits rather than Geist Mono, so counts and dates still
-    /// line up but nothing reads like a typewriter.
     static func mono(_ size: CGFloat, _ weight: Int = 400, relativeTo style: Font.TextStyle = .footnote) -> Font {
         inter(size, weight, relativeTo: style).monospacedDigit()
+    }
+
+    /// Use on individual counts and figures. Legacy mono labels contain prose.
+    static func figureMono(_ size: CGFloat, _ weight: Int = 400, relativeTo style: Font.TextStyle = .footnote) -> Font {
+        let face = weight < 450 ? FontFamily.mono : weight < 550 ? FontFamily.monoMedium : FontFamily.monoSemibold
+        return .custom(face, size: max(13, size), relativeTo: style)
     }
 }
 
 extension View {
-    /// Newspaper kicker: uppercase, tracked, muted. Pair with `.textCase(.uppercase)`
-    /// at the call site or pass already-uppercased text.
     func kickerStyle(_ color: Color) -> some View {
-        // Web `.kicker` / `.dateline`: 11px mono, 0.14em tracking.
-        self.font(Typo.kicker)
-            .tracking(11 * 0.14)
-            .foregroundStyle(color)
+        font(Typo.meta).foregroundStyle(color)
     }
 
-    /// CSS `letter-spacing` in em at a given px size (e.g. -0.03em at 48px).
     func webTracking(_ em: CGFloat, size: CGFloat) -> some View {
-        self.tracking(em * size)
+        tracking(min(0, em * size))
     }
 
-    /// Tabular figures so vote counts and dates don't jitter as they change.
-    func tabularFigures() -> some View {
-        self.monospacedDigit()
+    func tabularFigures() -> some View { monospacedDigit() }
+}
+
+// SwiftUI's Font carries the face and scaling curve. Apply the complementary
+// paragraph metrics where reading text spans multiple lines.
+enum PlainType {
+    case display, lede, heading, body, secondary, meta, fine, figure
+
+    fileprivate var metrics: (face: String, size: CGFloat, height: CGFloat, tracking: CGFloat, style: Font.TextStyle) {
+        switch self {
+        case .display: (FontFamily.display, 30, 1.08, -0.035, .largeTitle)
+        case .lede: (FontFamily.sansMedium, 21, 1.38, -0.015, .title3)
+        case .heading: (FontFamily.sansSemibold, 20, 1.2, -0.02, .title3)
+        case .body: (FontFamily.sans, 17, 1.45, 0, .body)
+        case .secondary: (FontFamily.sans, 16, 1.42, 0, .callout)
+        case .meta: (FontFamily.sans, 14, 1.4, 0, .footnote)
+        case .fine: (FontFamily.sans, 13, 1.45, 0, .caption)
+        case .figure: (FontFamily.monoMedium, 26, 1.2, -0.03, .title)
+        }
     }
+
+    fileprivate var font: Font {
+        let m = metrics
+        return .custom(m.face, size: m.size, relativeTo: m.style)
+    }
+}
+
+private struct PlainTypeModifier: ViewModifier {
+    let token: PlainType
+    @ScaledMetric var scale: CGFloat
+
+    init(_ token: PlainType) {
+        self.token = token
+        _scale = ScaledMetric(wrappedValue: 1, relativeTo: token.metrics.style)
+    }
+
+    func body(content: Content) -> some View {
+        let m = token.metrics
+        let nativeHeight = UIFont(name: m.face, size: m.size)?.lineHeight ?? m.size
+        content.font(token.font)
+            .tracking(m.tracking * m.size * scale)
+            .lineSpacing((m.height * m.size - nativeHeight) * scale)
+    }
+}
+
+extension View {
+    func plainType(_ token: PlainType) -> some View { modifier(PlainTypeModifier(token)) }
 }

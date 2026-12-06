@@ -105,7 +105,8 @@ struct FlowLayout: Layout {
 
 // MARK: - Dateline
 
-/// Web `.dateline`: 11px mono uppercase in --ink-3. Pieces join with " · ".
+/// Legacy metadata joined into one readable line.
+// Deprecated: replaced by meta as screens migrate in Phases 1 through 4.
 struct Dateline: View {
     let parts: [String]
     @Environment(\.theme) private var theme
@@ -114,9 +115,8 @@ struct Dateline: View {
     init(parts: [String]) { self.parts = parts }
 
     var body: some View {
-        Text(parts.filter { !$0.isEmpty }.joined(separator: " · ").uppercased())
-            .font(Typo.mono(11, 400))
-            .tracking(11 * 0.14)
+        Text(parts.filter { !$0.isEmpty }.joined(separator: " · "))
+            .font(Typo.meta)
             .foregroundStyle(theme.textMuted)
             .fixedSize(horizontal: false, vertical: true)
     }

@@ -224,11 +224,13 @@ private struct CompositionBlock: View {
                     .font(Typo.mono(12, 600))
                     .tracking(12 * 0.1)
                     .foregroundStyle(theme.text)
+                    .fixedSize(horizontal: true, vertical: false)
                 Spacer(minLength: 0)
                 Text("\(total) voting seats / majority \(majority)")
                     .font(Typo.mono(11))
                     .foregroundStyle(theme.textMuted)
-                    .lineLimit(1)
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.bottom, 12)
 

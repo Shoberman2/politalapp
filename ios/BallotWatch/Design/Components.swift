@@ -1,29 +1,23 @@
 import SwiftUI
 
-// The shared vocabulary of the interface: rule lines, kickers, tags, cards.
-// These are the newspaper primitives DESIGN.md calls for — thin rules as
-// dividers, party as a small text tag rather than a background wash, mono for
-// anything numeric.
+// Shared controls and compatibility views for screens awaiting migration.
 
 // MARK: - Rule line
 
-/// Thin newspaper-style divider. Hairline by default; `heavy` for the rule
-/// under a masthead or section head.
+// Deprecated: replaced by section spacing as screens migrate in Phases 1 through 4.
 struct RuleLine: View {
     enum Weight { case hairline, heavy }
     var weight: Weight = .hairline
     @Environment(\.theme) private var theme
 
     var body: some View {
-        Rectangle()
-            .fill(weight == .heavy ? theme.text.opacity(0.85) : theme.border)
-            .frame(height: weight == .heavy ? 1.5 : 0.5)
+        Color.clear.frame(height: 4).accessibilityHidden(true)
     }
 }
 
 // MARK: - Kicker
 
-/// The small uppercase mono label above a headline.
+// Deprecated: replaced by meta as screens migrate in Phases 1 through 4.
 struct Kicker: View {
     let text: String
     var color: Color?
@@ -35,15 +29,14 @@ struct Kicker: View {
     }
 
     var body: some View {
-        Text(text.uppercased())
+        Text(text)
             .kickerStyle(color ?? theme.textMuted)
     }
 }
 
 // MARK: - Section header
 
-/// A section head with a rule beneath it — the way a broadsheet breaks up a
-/// page.
+// Deprecated: replaced by heading as screens migrate in Phases 1 through 4.
 struct SectionHead: View {
     let title: String
     var trailing: String?
@@ -52,7 +45,7 @@ struct SectionHead: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
             HStack(alignment: .firstTextBaseline) {
-                Text(title.uppercased())
+                Text(title)
                     .kickerStyle(theme.text)
                 Spacer()
                 if let trailing {
@@ -61,7 +54,6 @@ struct SectionHead: View {
                         .foregroundStyle(theme.textMuted)
                 }
             }
-            RuleLine()
         }
     }
 }
@@ -71,6 +63,7 @@ struct SectionHead: View {
 /// Web `.ptag`: the party letter in a thin box of its own color. Never a card
 /// background — party is metadata, not identity. An optional seat ("NY-14")
 /// follows in muted mono, as the web's member rows do.
+// Deprecated: replaced by PartyWord as screens migrate in Phases 1 through 4.
 struct PartyTag: View {
     let party: Party
     var seat: String?
@@ -80,7 +73,6 @@ struct PartyTag: View {
         HStack(spacing: 6) {
             Text(party.letter)
                 .font(Typo.mono(11, 600))
-                .tracking(11 * 0.04)
                 .foregroundStyle(theme.party(party))
                 .padding(.horizontal, 5)
                 .padding(.vertical, 1)
@@ -91,7 +83,6 @@ struct PartyTag: View {
             if let seat {
                 Text(seat)
                     .font(Typo.mono(11))
-                    .tracking(11 * 0.04)
                     .foregroundStyle(theme.textMuted)
             }
         }
@@ -102,6 +93,7 @@ struct PartyTag: View {
 
 /// The thin party indicator bar that runs down the leading edge of a member
 /// row — the "thin indicator bar" the design system allows.
+// Deprecated: replaced by PartyWord as screens migrate in Phases 1 through 4.
 struct PartyBar: View {
     let party: Party
     @Environment(\.theme) private var theme
@@ -116,6 +108,7 @@ struct PartyBar: View {
 
 // MARK: - Tag / chip
 
+// Deprecated: replaced by StatusWord as screens migrate in Phases 1 through 4.
 struct Tag: View {
     let text: String
     var color: Color?
@@ -191,23 +184,20 @@ struct PrimaryButtonStyle: ButtonStyle {
 }
 
 /// Web `.btn-secondary` / `.btn-text`: an accent text action, not a box.
-/// `arrow` adds the trailing → of `.btn-go` for actions that navigate.
 struct SecondaryButtonStyle: ButtonStyle {
+    // Deprecated: text actions use the label alone.
     var arrow = false
     @Environment(\.theme) private var theme
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 8) {
-            configuration.label
-            if arrow { Text("\u{2192}") }
-        }
-        .font(Typo.inter(15, 500))
-        .foregroundStyle(theme.accent)
-        .underline(configuration.isPressed, color: theme.accent)
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-        .opacity(isEnabled ? 1 : 0.55)
+        configuration.label
+            .font(Typo.inter(15, 500))
+            .foregroundStyle(theme.accent)
+            .underline(configuration.isPressed, color: theme.accent)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .opacity(isEnabled ? 1 : 0.55)
     }
 }
 
@@ -272,7 +262,7 @@ struct MemberPhoto: View {
 
     private var initials: some View {
         Text(Self.initials(from: name))
-            .font(.custom(FontFamily.sansMedium, size: size * 0.34))
+            .font(.custom(FontFamily.sansMedium, size: max(13, size * 0.34), relativeTo: .caption))
             .foregroundStyle(theme.textMuted)
     }
 
@@ -288,6 +278,7 @@ struct MemberPhoto: View {
 /// Yea/Nay split as a single proportional bar with the counts in mono above.
 /// Only shown when the tally passed the sanity check — a missing bar means we
 /// don't hold a trustworthy count, which is the honest thing to display.
+// Deprecated: replaced by VoteBar as screens migrate in Phases 1 through 4.
 struct TallyBar: View {
     let yea: Int
     let nay: Int
@@ -311,7 +302,7 @@ struct TallyBar: View {
                         .fill(theme.success)
                         .frame(width: max(0, geo.size.width * CGFloat(yea) / CGFloat(total)))
                     Rectangle()
-                        .fill(theme.error)
+                        .fill(theme.noFill)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 1.5))
             }
@@ -343,14 +334,14 @@ struct TallyBar: View {
 // MARK: - Position pill
 
 /// How one member voted — the single most important fact on a vote row.
+// Deprecated: replaced by StatusWord as screens migrate in Phases 1 through 4.
 struct PositionPill: View {
     let position: VotePosition
     @Environment(\.theme) private var theme
 
     var body: some View {
-        Text(position.label.uppercased())
+        Text(position.label)
             .font(Typo.kicker)
-            .tracking(0.6)
             .foregroundStyle(theme.position(position))
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
@@ -363,6 +354,7 @@ struct PositionPill: View {
 
 // MARK: - States
 
+// Deprecated: replaced by Skeleton as screens migrate in Phases 1 through 4.
 struct LoadingView: View {
     var label: String = "Loading"
     @Environment(\.theme) private var theme
