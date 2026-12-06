@@ -44,6 +44,7 @@ struct BillDetailScreen: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .multilineTextAlignment(.leading)
                 .padding(.horizontal, 24)
                 .padding(.vertical, 20)
             }
@@ -164,7 +165,8 @@ struct BillDetailScreen: View {
                             if !tally.isPassage, let question = tally.voteQuestion { Text(question).plainType(.secondary) }
                             VoteBar(yes: tally.yea, no: tally.nay, result: tally.result, date: BillsFormat.date(tally.date))
                             PartySplit(counts: tally.parties)
-                        }.contentShape(Rectangle())
+                        }.multilineTextAlignment(.leading)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .id(tally.id)
@@ -173,6 +175,8 @@ struct BillDetailScreen: View {
                             RollCallMembersScreen(rollCallID: other.id, question: other.question)
                         } label: {
                             Text(other.linkLabel).plainType(.secondary)
+                                .multilineTextAlignment(.leading)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }.id(other.id)
                     }
                 }
@@ -203,7 +207,9 @@ struct BillDetailScreen: View {
             }
         }
         if !page.cosponsors.isEmpty {
-            Button(page.cosponsorSummary) { sheet = .cosponsors }.buttonStyle(SecondaryButtonStyle())
+            Button { sheet = .cosponsors } label: {
+                Text(page.cosponsorSummary).multilineTextAlignment(.leading)
+            }.buttonStyle(SecondaryButtonStyle())
         }
     }
 
@@ -262,7 +268,9 @@ struct BillDetailScreen: View {
                             Link("All cosponsors on Congress.gov", destination: url.appendingPathComponent("cosponsors"))
                         }
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(24)
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(24)
             }
             .font(Typo.body).background(theme.surface)
             .navigationTitle(selection.rawValue).navigationBarTitleDisplayMode(.inline)
@@ -279,6 +287,8 @@ struct BillDetailScreen: View {
             Text([person.party, person.state].compactMap { $0 }.joined(separator: " · "))
                 .plainType(.meta).foregroundStyle(theme.ink2)
         }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
