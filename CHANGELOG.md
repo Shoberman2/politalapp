@@ -3,6 +3,12 @@
 All notable changes to BallotWatch will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to a 4-digit version (`MAJOR.MINOR.PATCH.MICRO`) scheme.
 
+## [0.15.1.2] - 2026-12-06
+
+### Fixed
+
+- New roll calls and their vote totals now reach the site when Congress.gov is slow. On December 5 and 6 the daily update was stopped before it saved any votes.
+
 ## [0.15.1.1] - 2026-12-06
 
 ### Fixed

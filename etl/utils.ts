@@ -71,6 +71,16 @@ export const logger = {
 
 const CONGRESS_API_BASE = 'https://api.congress.gov/v3';
 
+/**
+ * Longest one Congress.gov request may take. Without a limit a request to a
+ * failing origin hung until Cloudflare gave up (about 2 minutes, then a 502),
+ * three times per call with retry(). On 2026-12-05 and 12-06 that stretched
+ * the bill listing from 5 minutes to 43 and the daily job hit its 60-minute
+ * limit before writing the day's votes. A healthy list page of 250 bills
+ * answers in a few seconds.
+ */
+export const CONGRESS_REQUEST_TIMEOUT_MS = 60_000;
+
 interface RateLimitState {
   lastRequest: number;
   minInterval: number; // ms between requests
@@ -110,7 +120,9 @@ export async function fetchCongressApi<T>(
 
   logger.debug(`Fetching: ${url.pathname}${url.search.replace(apiKey, 'REDACTED')}`);
 
-  const response = await fetch(url.toString());
+  const response = await fetch(url.toString(), {
+    signal: AbortSignal.timeout(CONGRESS_REQUEST_TIMEOUT_MS),
+  });
 
   if (!response.ok) {
     const errorText = await response.text();

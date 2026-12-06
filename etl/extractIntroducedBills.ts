@@ -166,6 +166,13 @@ export interface ExtractIntroducedBillsOptions {
   maxDetailCalls?: number;
   includeCommittees?: boolean;
   includeCosponsors?: boolean;
+  /**
+   * Wall-clock time (ms since epoch) after which no new Congress.gov request
+   * starts. Listing stops, and bills not yet detailed are emitted with
+   * list-only data, the same as bills past the detail-call budget. Used by the
+   * daily job so a slow Congress.gov cannot push it past its time limit.
+   */
+  deadline?: number;
 }
 
 // Map a Congress.gov committee "activity" name to our activity_type enum.
@@ -207,6 +214,9 @@ export async function extractIntroducedBills(
   const maxDetailCalls = options.maxDetailCalls ?? MAX_DETAIL_CALLS;
   const includeCommittees = options.includeCommittees ?? true;
   const includeCosponsors = options.includeCosponsors ?? true;
+  const deadline = options.deadline ?? Number.POSITIVE_INFINITY;
+  const outOfTime = () => Date.now() >= deadline;
+  let listingCutShort = false;
   const dateRange = daysBack == null ? null : getDateTimeRange(daysBack);
 
   logger.info(
@@ -219,8 +229,15 @@ export async function extractIntroducedBills(
   const candidates = new Map<string, BillListItem>();
 
   for (const type of billTypes) {
+    if (listingCutShort) break;
     let offset = 0;
     for (let page = 0; page < maxListPagesPerType; page++) {
+      if (outOfTime()) {
+        listingCutShort = true;
+        stats.errors.push(`list ${type} page ${page}: stopped at the time limit`);
+        logger.warn(`Time limit reached while listing ${type} at offset ${offset}; listing stopped`);
+        break;
+      }
       const params: Record<string, string | number> = {
         sort: 'updateDate+desc',
         limit: LIST_PAGE_SIZE,
@@ -271,6 +288,7 @@ export async function extractIntroducedBills(
   const bills: Bill[] = [];
   let detailBudget = maxDetailCalls;
   let skippedForBudget = 0;
+  let skippedForTime = 0;
 
   for (const [id, listItem] of candidates) {
     const congressNum = listItem.congress;
@@ -284,7 +302,8 @@ export async function extractIntroducedBills(
     let billCommittees: CommitteeItem[] | null = null;
     let billCosponsors: CosponsorItem[] | null = null;
 
-    if (detailBudget > 0) {
+    const timeLeft = !outOfTime();
+    if (detailBudget > 0 && timeLeft) {
       detailBudget--;
       try {
         const detail = await retry(() =>
@@ -340,6 +359,8 @@ export async function extractIntroducedBills(
           logger.debug(`Cosponsors fetch failed for ${id}: ${message}`);
         }
       }
+    } else if (!timeLeft) {
+      skippedForTime++;
     } else {
       skippedForBudget++;
     }
@@ -459,6 +480,11 @@ export async function extractIntroducedBills(
   if (skippedForBudget > 0) {
     logger.warn(
       `Detail-call budget hit: ${skippedForBudget} bills emitted with list-only data (CRS phase will backfill)`
+    );
+  }
+  if (skippedForTime > 0) {
+    logger.warn(
+      `Time limit reached: ${skippedForTime} bills emitted with list-only data (CRS phase will backfill)`
     );
   }
 

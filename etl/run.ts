@@ -22,7 +22,7 @@
  */
 
 import { getCurrentCongress } from '../shared/congressCalendar.js';
-import type { ETLRunResult, ETLConfig } from './types.js';
+import type { ETLRunResult, ETLConfig, TransformedData, Bill } from './types.js';
 import type { LoadResult } from './types.js';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -115,6 +115,36 @@ export async function markLastSuccessfulRun(
   }
 }
 
+/** A positive number of minutes from the environment, else the default. */
+function minutesFromEnv(name: string, fallback: number): number {
+  const value = Number(process.env[name]);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+/** Validation errors are reported, not fatal: the valid rows still load. */
+function reportValidation(data: TransformedData, result: ETLRunResult): void {
+  const validationErrors = validateTransformedData(data);
+  if (validationErrors.length > 0) {
+    logger.error('Validation errors found:', validationErrors);
+    result.errors.push(...validationErrors);
+  }
+}
+
+/** Folds a second load (the introduced bills) into the run's load result. */
+export function addLoadResult(total: LoadResult, more: LoadResult): void {
+  total.politiciansUpserted += more.politiciansUpserted;
+  total.billsUpserted += more.billsUpserted;
+  total.rollCallsUpserted += more.rollCallsUpserted;
+  total.votesInserted += more.votesInserted;
+  total.billCommitteeRoutingsUpserted =
+    (total.billCommitteeRoutingsUpserted ?? 0) + (more.billCommitteeRoutingsUpserted ?? 0);
+  total.billCosponsorsUpserted =
+    (total.billCosponsorsUpserted ?? 0) + (more.billCosponsorsUpserted ?? 0);
+  total.unknownCommitteeCodesLogged =
+    (total.unknownCommitteeCodesLogged ?? 0) + (more.unknownCommitteeCodesLogged ?? 0);
+  total.errors.push(...more.errors);
+}
+
 // =============================================================================
 // MAIN ETL PIPELINE
 // =============================================================================
@@ -185,6 +215,14 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
       return result;
     }
 
+    // Time limits. GitHub kills the daily job at 60 minutes
+    // (timeout-minutes in .github/workflows/etl-daily.yml). Every phase that
+    // waits on Congress.gov stops starting new work by these deadlines, so a
+    // slow Congress.gov shortens the run instead of killing it. On 2026-12-05
+    // and 12-06 a failing Congress.gov stretched the bill listing from 5
+    // minutes to 43; both runs were cancelled before any vote was written.
+    const jobDeadline = startTime.getTime() + minutesFromEnv('ETL_JOB_BUDGET_MINUTES', 50) * 60_000;
+
     // ===========================================
     // EXTRACT PHASE
     // ===========================================
@@ -203,65 +241,16 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
     // ===========================================
     logger.info('=== TRANSFORM PHASE ===');
     const transformedData = transformVoteData(extractedData, config);
+    reportValidation(transformedData, result);
+    logger.info('Transform statistics', getTransformStats(transformedData));
 
     // ===========================================
-    // INTRODUCED BILLS PHASE
+    // LOAD PHASE (votes)
     // ===========================================
-    // Runs every ETL execution — see extractIntroducedBills.ts. Bills are
-    // merged into transformedData.bills so they flow through the same
-    // validate/load/enrich/prewarm pipeline as vote-derived bills. A failure
-    // here must not break the vote pipeline, so it's fully isolated.
-    logger.info('=== INTRODUCED BILLS PHASE ===');
-    try {
-      const intro = await extractIntroducedBills(config, { congress: getCurrentCongress(startTime) });
-      for (const bill of intro.bills) {
-        const existing = transformedData.bills.get(bill.id);
-        if (existing) {
-          // Vote-derived bill already present; merge sponsor + stage onto it
-          // and let the feed's real title replace the vote-feed stub.
-          transformedData.bills.set(bill.id, mergeIntroducedBill(existing, bill));
-        } else {
-          transformedData.bills.set(bill.id, bill);
-        }
-      }
-      // Attach routings/cosponsors/unknown codes to the transformed payload.
-      // load.ts persists them in strict order (after bills upsert) per FK requirement.
-      transformedData.billCommitteeRoutings = intro.routings;
-      transformedData.billCosponsors = intro.cosponsors;
-      transformedData.unknownCommitteeCodes = intro.unknownCommitteeCodes;
-
-      logger.info('Introduced bills merged', intro.stats);
-      if (intro.stats.errors.length > 0) {
-        result.errors.push(...intro.stats.errors.slice(0, 5));
-      }
-    } catch (introError) {
-      const message = introError instanceof Error ? introError.message : String(introError);
-      logger.warn('Introduced-bills phase failed, continuing', message);
-      result.errors.push(`Introduced bills: ${message}`);
-    }
-
-    result.transformedRecords = {
-      politicians: transformedData.politicians.size,
-      bills: transformedData.bills.size,
-      votes: transformedData.votes.length,
-    };
-
-    // Validate transformed data
-    const validationErrors = validateTransformedData(transformedData);
-    if (validationErrors.length > 0) {
-      logger.error('Validation errors found:', validationErrors);
-      result.errors.push(...validationErrors);
-      // Continue with valid data
-    }
-
-    // Log stats
-    const stats = getTransformStats(transformedData);
-    logger.info('Transform statistics', stats);
-
-    // ===========================================
-    // LOAD PHASE
-    // ===========================================
-    logger.info('=== LOAD PHASE ===');
+    // The day's roll calls are written first. They take minutes to fetch and
+    // are what the site exists to show, so nothing that waits on the
+    // Congress.gov bill listing runs ahead of them.
+    logger.info('=== LOAD PHASE (votes) ===');
     const loadResult = await loadToSupabase(transformedData, config);
     result.loadResult = loadResult;
     result.errors.push(...loadResult.errors);
@@ -273,43 +262,12 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
     });
 
     // ===========================================
-    // CRS SUMMARY PHASE
-    // ===========================================
-    logger.info('=== CRS SUMMARY PHASE ===');
-    try {
-      const crsResult = await fetchCRSSummaries(config);
-      logger.info('CRS summaries complete', crsResult);
-      if (crsResult.errors.length > 0) {
-        result.errors.push(...crsResult.errors.slice(0, 5));
-      }
-    } catch (crsError) {
-      logger.warn('CRS summary phase failed, continuing', crsError);
-    }
-
-    // ===========================================
-    // ENRICH PHASE (Optional - AI summaries)
-    // ===========================================
-    if (!options.skipEnrich) {
-      logger.info('=== ENRICH PHASE ===');
-      const enrichResult = await enrichBillsWithSummaries(config);
-      logger.info('Enrichment complete', enrichResult);
-
-      if (enrichResult.errors.length > 0) {
-        result.errors.push(...enrichResult.errors.slice(0, 5));
-      }
-    } else {
-      logger.info('Skipping AI enrichment (--skip-enrich flag)');
-    }
-
-    // ===========================================
     // COMPUTE STATS PHASE
     // ===========================================
-    // Runs BEFORE pre-warm. Stats close out the data we just loaded — without
-    // them every fresh roll call reads as tally-less on the site — whereas
-    // pre-warm is optional AI cache-filling. Pre-warm used to run first and
-    // consume whatever time was left, so on any day the job hit its
-    // timeout-minutes ceiling it was killed mid-pre-warm and stats never ran at
-    // all, leaving roll_call_stats stuck at the last lucky run.
+    // Right after the votes it summarizes: without stats every fresh roll call
+    // reads as tally-less on the site. It used to run after the bills, CRS,
+    // enrich and pre-warm phases, so on any day the job hit its time limit
+    // stats never ran and roll_call_stats stayed at the last lucky run.
     logger.info('=== COMPUTE STATS PHASE ===');
     let statsResult: ComputeStatsResult | null = null;
     try {
@@ -335,6 +293,102 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
     }
 
     // ===========================================
+    // INTRODUCED BILLS PHASE
+    // ===========================================
+    // Runs every ETL execution — see extractIntroducedBills.ts. A bill the vote
+    // feed also produced is merged (sponsor, stage, real title) and written
+    // again; the loader keeps any stored title and dates (mergeBillRow). A
+    // failure here must not break the vote pipeline, so it's fully isolated.
+    logger.info('=== INTRODUCED BILLS PHASE ===');
+    let introPayload: TransformedData | null = null;
+    try {
+      const introDeadline = Math.min(
+        Date.now() + minutesFromEnv('ETL_INTRO_BILLS_BUDGET_MINUTES', 25) * 60_000,
+        jobDeadline
+      );
+      const intro = await extractIntroducedBills(config, {
+        congress: getCurrentCongress(startTime),
+        deadline: introDeadline,
+      });
+      const introBills = new Map<string, Bill>();
+      for (const bill of intro.bills) {
+        const existing = transformedData.bills.get(bill.id);
+        // Vote-derived bill already present; merge sponsor + stage onto it
+        // and let the feed's real title replace the vote-feed stub.
+        const merged = existing ? mergeIntroducedBill(existing, bill) : bill;
+        introBills.set(bill.id, merged);
+        transformedData.bills.set(bill.id, merged);
+      }
+      // load.ts persists routings/cosponsors after the bills upsert (FK order).
+      introPayload = {
+        politicians: new Map(),
+        bills: introBills,
+        rollCalls: new Map(),
+        votes: [],
+        billCommitteeRoutings: intro.routings,
+        billCosponsors: intro.cosponsors,
+        unknownCommitteeCodes: intro.unknownCommitteeCodes,
+      };
+
+      logger.info('Introduced bills merged', intro.stats);
+      if (intro.stats.errors.length > 0) {
+        result.errors.push(...intro.stats.errors.slice(0, 5));
+      }
+    } catch (introError) {
+      const message = introError instanceof Error ? introError.message : String(introError);
+      logger.warn('Introduced-bills phase failed, continuing', message);
+      result.errors.push(`Introduced bills: ${message}`);
+    }
+
+    result.transformedRecords = {
+      politicians: transformedData.politicians.size,
+      bills: transformedData.bills.size,
+      votes: transformedData.votes.length,
+    };
+
+    if (introPayload) {
+      reportValidation(introPayload, result);
+      logger.info('=== LOAD PHASE (bills) ===');
+      const billsLoad = await loadToSupabase(introPayload, config);
+      addLoadResult(loadResult, billsLoad);
+      result.errors.push(...billsLoad.errors);
+      logger.info('Load complete', {
+        billsUpserted: billsLoad.billsUpserted,
+        routingsUpserted: billsLoad.billCommitteeRoutingsUpserted ?? 0,
+        cosponsorsUpserted: billsLoad.billCosponsorsUpserted ?? 0,
+      });
+    }
+
+    // ===========================================
+    // CRS SUMMARY PHASE
+    // ===========================================
+    logger.info('=== CRS SUMMARY PHASE ===');
+    try {
+      const crsResult = await fetchCRSSummaries(config, undefined, jobDeadline);
+      logger.info('CRS summaries complete', crsResult);
+      if (crsResult.errors.length > 0) {
+        result.errors.push(...crsResult.errors.slice(0, 5));
+      }
+    } catch (crsError) {
+      logger.warn('CRS summary phase failed, continuing', crsError);
+    }
+
+    // ===========================================
+    // ENRICH PHASE (Optional - AI summaries)
+    // ===========================================
+    if (!options.skipEnrich) {
+      logger.info('=== ENRICH PHASE ===');
+      const enrichResult = await enrichBillsWithSummaries(config);
+      logger.info('Enrichment complete', enrichResult);
+
+      if (enrichResult.errors.length > 0) {
+        result.errors.push(...enrichResult.errors.slice(0, 5));
+      }
+    } else {
+      logger.info('Skipping AI enrichment (--skip-enrich flag)');
+    }
+
+    // ===========================================
     // PRE-WARM PHASE (Long-form bill_explanations)
     // ===========================================
     // Last on purpose: it is the only open-ended phase, so it should absorb
@@ -342,7 +396,7 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
     if (!options.skipPrewarm) {
       logger.info('=== PRE-WARM PHASE ===');
       try {
-        const prewarmResult = await preWarmBillExplanations(config);
+        const prewarmResult = await preWarmBillExplanations(config, undefined, jobDeadline);
         logger.info('Pre-warm complete', prewarmResult);
         if (prewarmResult.errors.length > 0) {
           result.errors.push(...prewarmResult.errors.slice(0, 5));

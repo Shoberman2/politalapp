@@ -1,0 +1,185 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+// REGRESSION: on 2026-12-05 and 2026-12-06 Congress.gov answered the bill
+// listing with 502s and 503s, each after about two minutes. The introduced-bills
+// phase took 43 minutes instead of 5, and GitHub cancelled the daily job at
+// its 60-minute limit. The day's roll calls had been fetched in three minutes
+// but were only written after that phase, so two days of votes never reached
+// the site, and neither did their stats.
+// Now the votes and their stats are written first, and every phase that waits
+// on Congress.gov stops by a deadline the job can still finish inside.
+
+const state = vi.hoisted(() => ({
+  events: [] as string[],
+  introOptions: null as null | { deadline?: number },
+  crsDeadline: null as null | number,
+  prewarmDeadline: null as null | number,
+  introFails: false,
+}))
+
+vi.mock('../../etl/utils.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../etl/utils.js')>()),
+  logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+  loadConfig: () => ({
+    congressApiKey: 'x',
+    supabaseUrl: 'https://x',
+    supabaseServiceKey: 'x',
+    daysBack: 7,
+    maxVotesPerRun: 100,
+    dryRun: false,
+  }),
+}))
+vi.mock('../../etl/extractHouseVotes.js', () => ({
+  extractRecentVotes: async () => {
+    state.events.push('extract votes')
+    return [
+      {
+        vote: {
+          congress: 119, chamber: 'House', session: 2, rollNumber: 330, date: '2026-12-04',
+          updateDate: '2026-12-04', question: 'On Passage', description: '', voteType: 'YEA-AND-NAY',
+          result: 'Passed', bill: { congress: 119, type: 'HR', number: 3495 }, votes: [],
+        },
+        memberVotes: [],
+        rawResponse: '',
+      },
+    ]
+  },
+}))
+vi.mock('../../etl/extractIntroducedBills.js', () => ({
+  extractIntroducedBills: async (_config: unknown, options: { deadline?: number }) => {
+    state.events.push('introduced bills')
+    state.introOptions = options
+    if (state.introFails) throw new Error('Congress API error: 502 Bad Gateway')
+    return {
+      bills: [{
+        id: '119-hr-9612', title: 'A Real Title Act', introduced_at: '2026-10-01', summary: null,
+        crs_summary: null, policy_area: null, source_url: 'https://www.congress.gov/x',
+      }],
+      routings: [], cosponsors: [], unknownCommitteeCodes: [],
+      stats: { listed: 1, unique: 1, detailed: 1, emitted: 1, routingsEmitted: 0, cosponsorsEmitted: 0, errors: [] },
+    }
+  },
+}))
+vi.mock('../../etl/load.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../etl/load.js')>()),
+  checkTablesExist: async () => true,
+  getExistingCounts: async () => ({}),
+  loadToSupabase: async (data: { votes: unknown[]; rollCalls: Map<string, unknown>; bills: Map<string, unknown> }) => {
+    state.events.push(data.rollCalls.size > 0 ? 'load votes' : 'load bills')
+    return {
+      politiciansUpserted: 0, billsUpserted: data.bills.size, rollCallsUpserted: data.rollCalls.size,
+      votesInserted: data.votes.length, errors: [],
+    }
+  },
+}))
+vi.mock('../../etl/computeStats.js', () => ({
+  computeMemberStats: async (_config: unknown, congress: number) => {
+    state.events.push(`stats ${congress}`)
+    return { membersProcessed: 1, errors: [] }
+  },
+}))
+vi.mock('../../etl/fetchCRS.js', () => ({
+  fetchCRSSummaries: async (_config: unknown, _max: unknown, deadline: number) => {
+    state.events.push('crs')
+    state.crsDeadline = deadline
+    return { errors: [] }
+  },
+}))
+vi.mock('../../etl/enrichBillsWithAI.js', () => ({ enrichBillsWithSummaries: async () => ({ errors: [] }) }))
+vi.mock('../../etl/preWarmBillExplanations.js', () => ({
+  preWarmBillExplanations: async (_config: unknown, _max: unknown, deadline: number) => {
+    state.events.push('pre-warm')
+    state.prewarmDeadline = deadline
+    return { scanned: 0, errors: [] }
+  },
+}))
+vi.mock('@supabase/supabase-js', () => ({
+  createClient: () => ({ from: () => ({ upsert: async () => ({ error: null }) }) }),
+}))
+
+const options = {
+  dryRun: false, enrichOnly: false, backfillExplanations: false,
+  skipEnrich: true, skipPrewarm: false, days: 7, verbose: false,
+}
+const MINUTE = 60_000
+const workflowTimeout = Number(
+  /timeout-minutes:\s*(\d+)/.exec(
+    readFileSync(resolve(__dirname, '../../.github/workflows/etl-daily.yml'), 'utf8')
+  )?.[1]
+)
+
+describe('daily ETL with a slow Congress.gov', () => {
+  beforeEach(() => {
+    state.events.length = 0
+    state.introOptions = null
+    state.crsDeadline = null
+    state.prewarmDeadline = null
+    state.introFails = false
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('writes the votes and their stats before anything waits on the bill listing', async () => {
+    const { runETLPipeline } = await import('../../etl/run.js')
+    const result = await runETLPipeline(options)
+
+    expect(result.errors).toEqual([])
+    expect(state.events).toEqual([
+      'extract votes',
+      'load votes',
+      'stats 119',
+      'introduced bills',
+      'load bills',
+      'crs',
+      'pre-warm',
+    ])
+  })
+
+  it('still records the votes, stats and a successful run when the bill listing fails', async () => {
+    state.introFails = true
+    const { runETLPipeline } = await import('../../etl/run.js')
+    const result = await runETLPipeline(options)
+
+    expect(state.events.slice(0, 3)).toEqual(['extract votes', 'load votes', 'stats 119'])
+    expect(state.events).not.toContain('load bills')
+    expect(result.success).toBe(true)
+    expect(result.errors.join('\n')).toContain('Introduced bills: Congress API error: 502')
+  })
+
+  it('gives every Congress.gov phase a deadline the job can finish inside', async () => {
+    const before = Date.now()
+    const { runETLPipeline } = await import('../../etl/run.js')
+    const result = await runETLPipeline(options)
+    const start = result.startTime.getTime()
+
+    expect(start).toBeGreaterThanOrEqual(before)
+    const jobDeadline = state.crsDeadline!
+    expect(state.prewarmDeadline).toBe(jobDeadline)
+    expect(jobDeadline - start).toBe(50 * MINUTE)
+    // Leave room after the deadline for one in-flight request, the AI summary
+    // pass and the run record, inside GitHub's limit.
+    expect(Number.isFinite(workflowTimeout)).toBe(true)
+    expect(jobDeadline - start).toBeLessThanOrEqual((workflowTimeout - 10) * MINUTE)
+
+    // The bill listing gets 25 minutes of its own, never past the job's deadline.
+    const introDeadline = state.introOptions!.deadline!
+    expect(introDeadline).toBeLessThanOrEqual(jobDeadline)
+    expect(introDeadline - start).toBeGreaterThan(24 * MINUTE)
+    expect(introDeadline - Date.now()).toBeLessThanOrEqual(25 * MINUTE)
+  })
+
+  it('reads both budgets from the environment', async () => {
+    vi.stubEnv('ETL_JOB_BUDGET_MINUTES', '20')
+    vi.stubEnv('ETL_INTRO_BILLS_BUDGET_MINUTES', '30')
+    const { runETLPipeline } = await import('../../etl/run.js')
+    const result = await runETLPipeline(options)
+    const start = result.startTime.getTime()
+
+    expect(state.crsDeadline! - start).toBe(20 * MINUTE)
+    // A bill budget longer than the job's is cut to the job's deadline.
+    expect(state.introOptions!.deadline).toBe(state.crsDeadline)
+  })
+})

@@ -226,6 +226,29 @@ The pipeline runs automatically:
 
 Manual trigger available in GitHub Actions with custom parameters.
 
+**Daily run order and time limits** (`etl/run.ts`). GitHub cancels the daily
+job at 60 minutes, so the run is ordered by what the site needs most and every
+step that waits on Congress.gov stops starting new work by a deadline:
+
+1. Extract and transform the roll calls in the window (a few minutes).
+2. Write them: politicians, the bills they name, roll calls, member votes.
+3. Compute member and roll-call stats for those votes.
+4. List bills introduced or updated in the last 100 days and fetch their
+   details, then write them with routings and cosponsors. Stops starting new
+   Congress.gov requests after 25 minutes (`ETL_INTRO_BILLS_BUDGET_MINUTES`).
+   Bills listed but not yet detailed are written with list-only data; the CRS
+   step fills them in later.
+5. CRS summaries, AI summaries, then explanation pre-warm (its own 20-minute
+   budget). CRS and pre-warm start no new bill after the job deadline, 50
+   minutes after the run began (`ETL_JOB_BUDGET_MINUTES`).
+
+Each Congress.gov request gives up after 60 seconds
+(`CONGRESS_REQUEST_TIMEOUT_MS` in `utils.ts`) and is retried, instead of
+hanging until Cloudflare answers 502. On 2026-12-05 and 12-06 such hangs
+stretched the bill listing from 5 minutes to 43, both runs were cancelled,
+and the votes they had already fetched were never written, because the write
+came after the bill listing.
+
 ## Database Schema
 
 ```sql

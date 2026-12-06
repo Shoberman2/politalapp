@@ -96,7 +96,9 @@ export async function selectBillsToEnrich(
  */
 export async function fetchCRSSummaries(
   config: ETLConfig,
-  maxBills: number = 50
+  maxBills: number = 50,
+  /** No new bill is started after this time (ms since epoch). */
+  deadline: number = Number.POSITIVE_INFINITY
 ): Promise<CRSResult> {
   const result: CRSResult = {
     billsProcessed: 0,
@@ -121,6 +123,10 @@ export async function fetchCRSSummaries(
   logger.info(`Found ${bills.length} bills needing CRS data`);
 
   for (const bill of bills) {
+    if (Date.now() >= deadline) {
+      logger.warn(`CRS: time limit reached after ${result.billsProcessed} of ${bills.length} bills; the rest wait for the next run`);
+      break;
+    }
     result.billsProcessed++;
 
     // Parse bill ID: "119-hr-1234" -> congress=119, type=hr, number=1234
