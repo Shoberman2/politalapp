@@ -116,7 +116,8 @@ BallotWatch/
   "who holds CA-12" has to come from here. The Bills tab also browses the
   current Congress from Congress.gov's live bill list. If that list fails, or
   its first page takes more than 5 seconds (`BillsCongressGov.listTimeout`;
-  other Congress.gov requests wait 20), the tab shows the database copy instead.
+  the other `BillsCongressGov` requests wait 20), the tab shows the database
+  copy instead.
 - **OpenFEC** (via the site proxy) — campaign-finance totals and receipts.
 - **US Census Geocoder** — address and coordinate → congressional district.
   (Google's Civic Information Representatives endpoint shut down 2025-04-30.)
