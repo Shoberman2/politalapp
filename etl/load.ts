@@ -462,22 +462,42 @@ async function upsertRollCalls(
 }
 
 /**
- * Sets bill_id on the votes of each roll call that names a bill, only where
- * the vote has none. Never overwrites a vote's existing bill.
+ * Sets bill_id on the votes of this run's roll calls, only where the vote has
+ * none. The bill comes from the stored roll_calls row, not this run's copy:
+ * if this run's roll-call upsert failed, its bill was never saved and must
+ * not reach the votes. Never overwrites a vote's existing bill.
  */
 export async function fillVoteBillIds(
   supabase: SupabaseClient,
   rollCalls: RollCall[]
 ): Promise<LoadOperationResult> {
   const result: LoadOperationResult = { count: 0, errors: [] };
+  const ids = [...new Set(rollCalls.filter((r) => r.bill_id).map((r) => r.id))];
+  if (ids.length === 0) return result;
+
   const byBill = new Map<string, string[]>();
-  for (const r of rollCalls) {
-    if (!r.bill_id) continue;
-    byBill.set(r.bill_id, [...(byBill.get(r.bill_id) ?? []), r.id]);
+  for (const batch of chunk(ids, 100)) {
+    try {
+      const { data, error } = await supabase
+        .from('roll_calls')
+        .select('id, bill_id')
+        .in('id', batch)
+        .not('bill_id', 'is', null);
+      if (error) {
+        result.errors.push(`Vote bill links: reading roll calls: ${error.message}`);
+        continue;
+      }
+      for (const rc of (data ?? []) as { id: string; bill_id: string | null }[]) {
+        if (rc.bill_id) byBill.set(rc.bill_id, [...(byBill.get(rc.bill_id) ?? []), rc.id]);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      result.errors.push(`Vote bill links: reading roll calls: ${message}`);
+    }
   }
 
-  for (const [billId, ids] of byBill) {
-    for (const batch of chunk(ids, 100)) {
+  for (const [billId, rollCallIds] of byBill) {
+    for (const batch of chunk(rollCallIds, 100)) {
       try {
         const { count, error } = await supabase
           .from('votes')
