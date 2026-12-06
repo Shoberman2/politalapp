@@ -1,3 +1,4 @@
+import { ordinalCongress } from '../../shared/memberRecord.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { getDistrictFromAddress, US_STATES } from '../services/district'
@@ -424,7 +425,7 @@ function Landing() {
         {featuredBill
           ? <span className="mk-billnum">{billLabel(featuredBill)}</span>
           : !billFailed && <span className="mk-skel" style={{ width: 72, maxWidth: 'none' }} />}
-        <span className="mk-billcongress">{featuredBill ? `${featuredBill.congress || 119}th Congress` : ''}</span>
+        <span className="mk-billcongress">{featuredBill?.congress ? `${ordinalCongress(featuredBill.congress)} Congress` : ''}</span>
       </div>
       <p className="mk-billtitle">{featuredBill ? (featuredBill.headline || featuredBill.title) : billFailed ? 'A current bill could not be loaded right now.' : 'Loading a current bill…'}</p>
       {!billFailed && (

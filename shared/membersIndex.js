@@ -3,10 +3,51 @@
 // so the prerendered list and the client list are the same members, grouped
 // and described the same way.
 
-import { houseDistrict, houseSeatTitle } from './memberRecord.js'
+import { houseDistrict, houseSeatTitle, ordinalCongress } from './memberRecord.js'
 import { isDelegateJurisdiction } from './atLargeStates.js'
 
-export const MEMBERS_CONGRESS = 119
+import { getCurrentCongress } from './congressCalendar.js'
+
+export const MEMBERS_H1 = 'Members of Congress'
+
+export function membersIndexTitle(congress) {
+  return congress ? `${MEMBERS_H1}, ${ordinalCongress(congress)} Congress` : MEMBERS_H1
+}
+
+export function membersIndexDescription(congress) {
+  const session = congress ? ` of the ${ordinalCongress(congress)} U.S. Congress` : ' of the U.S. Congress'
+  return `Every member${session} with a recorded vote: senators, representatives and delegates, each linked to a source-cited voting record.`
+}
+
+async function allRows(query, orderBy) {
+  const rows = []
+  const pageSize = 1000
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await query().order(orderBy).range(offset, offset + pageSize - 1)
+    if (error) throw new Error(error.message)
+    rows.push(...(data || []))
+    if (!data || data.length < pageSize) return rows
+  }
+}
+
+export async function loadMembersIndex(supabase, now = new Date()) {
+  const current = getCurrentCongress(now)
+  const statsQuery = () => supabase.from('member_stats').select('congress, politician_id')
+    .gt('total_votes', 0)
+  const { data: latest, error } = await statsQuery().lte('congress', current)
+    .order('congress', { ascending: false }).limit(1).maybeSingle()
+  if (error) throw new Error(error.message)
+  const congress = latest?.congress ?? current
+
+  const [politicians, stats, openTerms] = await Promise.all([
+    allRows(() => supabase.from('politicians').select('id, name, chamber, state, district, party'), 'id'),
+    allRows(() => statsQuery().eq('congress', congress), 'politician_id'),
+    allRows(() => supabase.from('member_congress_terms').select('bioguide_id, congress, district')
+      .eq('congress', congress).is('term_end', null), 'bioguide_id'),
+  ])
+  const members = shapeMembers({ politicians, votedIds: new Set(stats.map((row) => row.politician_id)), openTerms })
+  return { congress, members, total: members.length }
+}
 
 export const MEMBER_GROUPS = [
   ['senate', 'Senate'],

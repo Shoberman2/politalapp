@@ -129,12 +129,11 @@ export async function fetchCongressApi<T>(
 // DATE UTILITIES
 // =============================================================================
 
-export function getDateRange(daysBack: number): { fromDate: string; toDate: string } {
-  const now = new Date();
+export function getDateRange(daysBack: number, now = new Date()): { fromDate: string; toDate: string } {
   const toDate = formatDate(now);
 
   const from = new Date(now);
-  from.setDate(from.getDate() - daysBack);
+  from.setUTCDate(from.getUTCDate() - daysBack);
   const fromDate = formatDate(from);
 
   return { fromDate, toDate };

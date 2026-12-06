@@ -19,6 +19,8 @@ function makeChain(table) {
   const chain = {
     select: vi.fn(() => chain),
     eq: vi.fn(() => chain),
+    lte: vi.fn(() => chain),
+    gt: vi.fn(() => chain),
     in: vi.fn(() => {
       inWasCalled = true;
       return chain;

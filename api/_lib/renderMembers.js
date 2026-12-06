@@ -1,5 +1,5 @@
 // Server-rendered public members index (/members). One link per member in the
-// same set as sitemap-members.xml, each to the slugged canonical page, grouped
+// selected Congress, each to the slugged canonical page, grouped
 // by chamber. The markup mirrors src/components/MembersIndex.jsx so React's
 // mount replaces it in place, and the list is embedded as page data so the
 // React page needs no fetch.
@@ -8,11 +8,7 @@ import { chrome, escapeHtml, injectIntoShell, stateName } from './renderPage.js'
 import { SITE_ORIGIN as SITE } from './site.js'
 import { memberPath } from '../../shared/memberSlug.js'
 import { partyLetter, ordinalCongress } from '../../shared/memberRecord.js'
-import { MEMBERS_CONGRESS, MEMBER_GROUPS, memberSeat } from '../../shared/membersIndex.js'
-
-export const MEMBERS_TITLE = `Members of Congress, ${ordinalCongress(MEMBERS_CONGRESS)} Congress | BallotWatch`
-export const MEMBERS_DESCRIPTION = `Every member of the ${ordinalCongress(MEMBERS_CONGRESS)} U.S. Congress with a recorded vote: senators, representatives and delegates, each linked to a source-cited voting record.`
-export const MEMBERS_H1 = 'Members of Congress'
+import { MEMBERS_H1, MEMBER_GROUPS, membersIndexTitle, membersIndexDescription, memberSeat } from '../../shared/membersIndex.js'
 
 function itemHtml(m) {
   return `<li><a href="${escapeHtml(memberPath(m.id, m.name))}">${escapeHtml(m.name)}</a> <span class="mi-meta">${escapeHtml(partyLetter(m.party))} · ${escapeHtml(stateName(m.state))} · ${escapeHtml(memberSeat(m))}</span></li>`
@@ -26,7 +22,7 @@ export function renderMembersBody(data) {
   return chrome(`<div class="bw info-page ip-wide members-index">
   <section class="ip-hero"><div class="ip-inner">
     <h1 class="ip-title">${escapeHtml(MEMBERS_H1)}</h1>
-    <p class="ip-lede">${data.total} members with a recorded vote in the ${escapeHtml(ordinalCongress(MEMBERS_CONGRESS))} Congress. Each page lists the member's votes, linked to the official roll call.</p>
+    <p class="ip-lede">${data.total} members with a recorded vote in the ${escapeHtml(ordinalCongress(data.congress))} Congress. Each page lists the member's votes, linked to the official roll call.</p>
   </div></section>
 ${sections}
 </div>`)
@@ -39,8 +35,8 @@ export function membersJsonLd(data) {
     {
       '@context': 'https://schema.org',
       '@type': 'CollectionPage',
-      name: MEMBERS_TITLE,
-      description: MEMBERS_DESCRIPTION,
+      name: `${membersIndexTitle(data.congress)} | BallotWatch`,
+      description: membersIndexDescription(data.congress),
       url,
       isPartOf: { '@id': `${SITE}/#website` },
       dateModified: data.updatedAt || undefined,
@@ -63,13 +59,13 @@ export function membersJsonLd(data) {
 
 // The compact list the React page reads from #__bw_page.
 export function membersPageData(data) {
-  return { kind: 'members', total: data.total, updatedAt: data.updatedAt || null, members: data.members }
+  return { kind: 'members', congress: data.congress, total: data.total, updatedAt: data.updatedAt || null, members: data.members }
 }
 
 export function renderMembersPage(shell, data) {
   return injectIntoShell(shell, {
-    title: MEMBERS_TITLE,
-    description: MEMBERS_DESCRIPTION,
+    title: `${membersIndexTitle(data.congress)} | BallotWatch`,
+    description: membersIndexDescription(data.congress),
     canonical: `${SITE}/members`,
     ogType: 'website',
     robots: 'index, follow',
@@ -80,7 +76,7 @@ export function renderMembersPage(shell, data) {
 }
 
 export function membersMarkdown(data) {
-  const lines = [`# ${MEMBERS_H1}`, '', `${data.total} members with a recorded vote in the ${ordinalCongress(MEMBERS_CONGRESS)} Congress.`, '', `- Canonical: ${SITE}/members`]
+  const lines = [`# ${MEMBERS_H1}`, '', `${data.total} members with a recorded vote in the ${ordinalCongress(data.congress)} Congress.`, '', `- Canonical: ${SITE}/members`]
   for (const [key, label] of MEMBER_GROUPS) {
     const list = data.groups[key] || []
     if (!list.length) continue

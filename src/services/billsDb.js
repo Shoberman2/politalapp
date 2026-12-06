@@ -1,6 +1,25 @@
 import { supabase } from '../lib/supabase'
 import { autocompletePoliticians } from '../utils/politicianMatch'
-import { CONGRESS_MAX } from '../utils/congressUtil'
+import { BILL_CONGRESS_MIN, getCongressStartYear, getCurrentCongress } from '../utils/congressUtil'
+
+// Bill IDs in the browse archive start with a three-digit Congress. Read
+// just the newest prefix, and require sponsor data for sponsor comparisons.
+export async function getLatestBillCongress(now = new Date(), { sponsored = false } = {}) {
+  const current = getCurrentCongress(now)
+  const start = Date.UTC(getCongressStartYear(current), 0, 3)
+  const fallback = now.getTime() - start < 7 * 86_400_000 ? current - 1 : current
+  try {
+    let query = supabase.from('bills').select('id')
+      .gte('id', `${BILL_CONGRESS_MIN}-`)
+      .lt('id', `${current + 1}-`)
+    if (sponsored) query = query.not('sponsor_bioguide_id', 'is', null)
+    const { data, error } = await query.order('id', { ascending: false }).limit(1).maybeSingle()
+    if (error) return fallback
+    return data ? Number(data.id.split('-')[0]) : current
+  } catch {
+    return fallback
+  }
+}
 
 // Maps the Supabase `bills` row shape to the Congress.gov-style shape BillRow
 // expects (type/number/congress/introducedDate/policyArea.name). This keeps
@@ -323,7 +342,8 @@ export async function getAllBillsForCommittee(committeeCode, { limit = 100 } = {
  * Excludes members with <30 days served from the median pool to avoid degenerate
  * denominators, but still returns the candidate's count if they're a freshman.
  */
-export async function getSponsorActivity(bioguideId, congress = CONGRESS_MAX) {
+export async function getSponsorActivity(bioguideId, congress, now = new Date()) {
+  congress ??= await getLatestBillCongress(now, { sponsored: true })
   // 1) Candidate's count via Supabase HEAD + count:'exact'.
   // The response carries the count number directly; we don't need the rows.
   const ownQuery = await supabase

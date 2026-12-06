@@ -3,6 +3,13 @@
 All notable changes to BallotWatch will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to a 4-digit version (`MAJOR.MINOR.PATCH.MICRO`) scheme.
 
+## [0.15.1.1] - 2026-12-06
+
+### Fixed
+
+- Bills, members and chamber pages switch to the 120th Congress as records arrive. Earlier Congresses remain available.
+- Voting totals use roll calls from one Congress at a time.
+
 ## [0.15.1.0] - 2026-11-30
 
 ### Added

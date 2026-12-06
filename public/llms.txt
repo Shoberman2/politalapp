@@ -81,7 +81,7 @@ The app pages need a free account in the browser: your representatives, the Bill
 - get_member_record returns the "record in 60 seconds" facts (seat, votes cast / not voting this Congress, ten most recent votes; no campaign-finance data) and the card URL /politician/{bioguide_id}/record. get_floor_schedule returns the House weekly floor schedule (this week and next, or the week containing `week`) from docs.house.gov; the Senate publishes no equivalent.
 - search and fetch are the generic pair ChatGPT deep research and company knowledge call: search(query) takes a name, a ZIP code, a bill number or title words and returns { results: [{ id, title, url }] }; fetch(id) returns { id, title, text, url, metadata } with the record as Markdown. Ids look like member:P000197, bill:119-hr-1 and vote:house-119-1-145; fetch also takes a ballotwatch.io record URL. Other clients get more from the specific tools above.
 - Prompts (shown as slash commands in clients that support them): my_representatives, member_record, how_did_they_vote, this_week_in_congress, explain_a_bill.
-- Recorded votes cover the 119th Congress (January 2025 onward). Every tool only reads the public record.
+- Recorded votes are available from January 2025 onward as they are ingested. Every tool only reads the public record.
 
 ## Sitemaps and bulk
 

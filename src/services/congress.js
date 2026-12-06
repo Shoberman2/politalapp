@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { resolveMemberImageUrl, normalizeMemberImageUrl } from '../utils/memberImage'
-import { CONGRESS_MAX } from '../utils/congressUtil'
+import { getCongressStartYear, getCurrentCongress } from '../utils/congressUtil'
+import { getLatestBillCongress } from './billsDb'
 import { supabase } from '../lib/supabase'
 
 import { CONGRESS_PROXY_BASE, CONGRESS_UPSTREAM_BASE, installProxyPaths } from './apiProxy'
@@ -49,6 +50,25 @@ congressApi.interceptors.response.use(
     return Promise.reject(error)
   }
 )
+
+export async function getCongressRoster(congress) {
+  const members = new Map()
+  const limit = 250
+  for (let offset = 0; ; offset += limit) {
+    const { data } = await congressApi.get(`/member/congress/${congress}`, {
+      params: { limit, offset },
+    })
+    for (const member of data.members || []) {
+      if (!member.bioguideId) continue
+      members.set(member.bioguideId, {
+        bioguide_id: member.bioguideId,
+        chamber: member.district == null ? 'senate' : 'house',
+        party: member.partyName,
+      })
+    }
+    if (!data.pagination?.next || !data.members?.length) return [...members.values()]
+  }
+}
 
 export const getCurrentMembers = async (chamber = 'house') => {
   try {
@@ -123,14 +143,9 @@ export const getMemberDetails = async (bioguideId) => {
  * Congress.gov API doesn't have a Senate vote list endpoint,
  * so we use the official senate.gov roll call XML instead.
  */
-const getSenateVotesFromXML = async (bioguideId, member, limit = 10) => {
-  const congress = 119
+const getSenateVotesFromXML = async (bioguideId, member, limit, congress, session) => {
   const lastName = member?.lastName || member?.name?.split(',')[0] || ''
   const state = member?.state || ''
-
-  // Determine current session (1 = odd year, 2 = even year)
-  const currentYear = new Date().getFullYear()
-  const session = currentYear % 2 === 1 ? 1 : 2
 
   console.log(`[Senate XML] Fetching votes for ${lastName} (${state}), session ${session}`)
 
@@ -218,7 +233,8 @@ const getSenateVotesFromXML = async (bioguideId, member, limit = 10) => {
           billNumber: entry?.issue || null,
           billTitle: entry?.title || entry?.question || '',
           position,
-          chamber: 'senate'
+          chamber: 'senate',
+          congress
         }
       })
     )
@@ -234,7 +250,7 @@ const getSenateVotesFromXML = async (bioguideId, member, limit = 10) => {
   return memberVotes
 }
 
-export const getMemberVotes = async (bioguideId, limit = 10) => {
+export const getMemberVotes = async (bioguideId, limit = 10, now = new Date()) => {
   try {
     console.log(`[Congress API] Fetching votes for member: ${bioguideId}`)
 
@@ -246,20 +262,36 @@ export const getMemberVotes = async (bioguideId, limit = 10) => {
     const currentTerm = termsArray[termsArray.length - 1]
     const chamberRaw = currentTerm?.chamber?.toLowerCase() || ''
     const chamber = chamberRaw.includes('senate') ? 'senate' : 'house'
-    const currentCongress = 119
+    const currentCongress = getCurrentCongress(now)
 
     console.log(`[Congress API] Member chamber: ${chamber}, Congress: ${currentCongress}`)
 
     if (chamber === 'senate') {
-      return await getSenateVotesFromXML(bioguideId, member, limit)
+      const session = now.getUTCFullYear() > getCongressStartYear(currentCongress) ? 2 : 1
+      const votes = await getSenateVotesFromXML(bioguideId, member, limit, currentCongress, session)
+        .catch((err) => {
+          if (session !== 1) throw err
+          return []
+        })
+      return votes.length || session !== 1
+        ? votes
+        : await getSenateVotesFromXML(bioguideId, member, limit, currentCongress - 1, 2)
     }
 
     // House: use Congress.gov API /house-vote/{congress}
-    const votesResponse = await congressApi.get(`/house-vote/${currentCongress}`, {
-      params: { limit: 20 }
+    let voteCongress = currentCongress
+    const listHouseVotes = async (congress) => {
+      const response = await congressApi.get(`/house-vote/${congress}`, { params: { limit: 20 } })
+      return response.data?.houseRollCallVotes || []
+    }
+    let votes = await listHouseVotes(voteCongress).catch((err) => {
+      if (err.response?.status !== 404) throw err
+      return []
     })
-
-    const votes = votesResponse.data?.houseRollCallVotes || []
+    if (!votes.length) {
+      voteCongress--
+      votes = await listHouseVotes(voteCongress)
+    }
     console.log(`[Congress API] Found ${votes.length} house votes`)
 
     const validVotes = votes
@@ -274,7 +306,7 @@ export const getMemberVotes = async (bioguideId, limit = 10) => {
       const results = await Promise.allSettled(
         batch.map(async (vote) => {
           const membersResponse = await congressApi.get(
-            `/house-vote/${currentCongress}/${vote.sessionNumber}/${vote.rollCallNumber}/members`
+            `/house-vote/${voteCongress}/${vote.sessionNumber}/${vote.rollCallNumber}/members`
           )
           const membersData = membersResponse.data?.houseRollCallVoteMemberVotes
           const members = membersData?.results || []
@@ -298,7 +330,8 @@ export const getMemberVotes = async (bioguideId, limit = 10) => {
             billNumber: vote.legislationNumber || null,
             billTitle: vote.voteQuestion || vote.question || '',
             position,
-            chamber: 'house'
+            chamber: 'house',
+            congress: voteCongress
           }
         })
       )
@@ -607,7 +640,7 @@ const searchBillsInFlight = new Map()
 
 async function fetchBillsSearch(options = {}) {
   try {
-    const { query, congress = CONGRESS_MAX, billType, limit = 20, offset = 0 } = options
+    const { query, congress = getCurrentCongress(), billType, limit = 20, offset = 0 } = options
     const normalizedBillType = billType?.toLowerCase()
 
     const params = {
@@ -657,9 +690,10 @@ async function fetchBillsSearch(options = {}) {
 }
 
 export const searchBills = (options = {}) => {
+  const congress = options.congress === undefined ? getCurrentCongress() : options.congress
   const key = JSON.stringify({
     query: options.query || '',
-    congress: options.congress ?? CONGRESS_MAX,
+    congress,
     billType: options.billType?.toLowerCase() || '',
     limit: options.limit ?? 20,
     offset: options.offset ?? 0,
@@ -667,7 +701,7 @@ export const searchBills = (options = {}) => {
   const inFlight = searchBillsInFlight.get(key)
   if (inFlight) return inFlight
 
-  const request = fetchBillsSearch(options)
+  const request = fetchBillsSearch({ ...options, congress })
   searchBillsInFlight.set(key, request)
   const clear = () => {
     if (searchBillsInFlight.get(key) === request) searchBillsInFlight.delete(key)
@@ -827,10 +861,11 @@ function nbCacheSet(key, data) {
 // In-memory promise cache (30 min)
 let _notableBillsPromise = null
 let _notableBillsCacheTime = 0
+let _notableBillsCongress = null
 const NOTABLE_CACHE_TTL = 30 * 60 * 1000
 
-async function fetchNotableBills() {
-  const response = await congressApi.get('/bill/119', {
+async function fetchNotableBills(congress) {
+  const response = await congressApi.get(`/bill/${congress}`, {
     params: { limit: 250, sort: 'updateDate+desc' }
   })
   const bills = response.data.bills || []
@@ -915,7 +950,8 @@ function buildTemplateBlurb(latestAction, title) {
 }
 
 async function generateBillEditorial(title, latestAction, type, number, congress) {
-  const cacheKey = `nb_editorial_${type}${number}`
+  congress ??= getCurrentCongress()
+  const cacheKey = `nb_editorial_${congress}_${type}${number}`
   const cached = nbCacheGet(cacheKey)
   if (cached) return cached
 
@@ -923,7 +959,7 @@ async function generateBillEditorial(title, latestAction, type, number, congress
 
   // Try CRS summary first
   try {
-    const response = await congressApi.get(`/bill/${congress || 119}/${type}/${number}/summaries`)
+    const response = await congressApi.get(`/bill/${congress}/${type}/${number}/summaries`)
     const summaries = response.data.summaries || []
     if (summaries.length > 0) {
       // Use the most recent summary
@@ -945,16 +981,18 @@ async function generateBillEditorial(title, latestAction, type, number, congress
   return result
 }
 
-export const getTrendingBills = async () => {
-  const now = Date.now()
-  if (_notableBillsPromise && (now - _notableBillsCacheTime) < NOTABLE_CACHE_TTL) {
+export const getTrendingBills = async (now = new Date()) => {
+  const congress = await getLatestBillCongress(now)
+  const timestamp = now.getTime()
+  if (_notableBillsPromise && congress === _notableBillsCongress && (timestamp - _notableBillsCacheTime) < NOTABLE_CACHE_TTL) {
     return _notableBillsPromise
   }
 
-  _notableBillsCacheTime = now
+  _notableBillsCongress = congress
+  _notableBillsCacheTime = timestamp
   _notableBillsPromise = (async () => {
     try {
-      const bills = await fetchNotableBills()
+      const bills = await fetchNotableBills(congress)
       if (bills.length === 0) return []
 
       // Generate editorial content in parallel

@@ -8,8 +8,9 @@ import { parseRollCallId, deriveResult, resultKind, saneTally, tallyFromStats, v
 import { memberGate, rollCallGate, billGate, explanationMatchesBill, isPlaceholderTitle } from './indexGate.js'
 import { getDataUpdatedAt } from './etlMeta.js'
 import { MAX_ROLL_CALL_ROWS, EXPLANATION_MODEL, EXPLANATION_PROMPT_VERSION, congressGovMemberUrl, bioguideUrl } from './site.js'
+import { latestMemberStats } from '../../shared/latestMemberStats.js'
 import { shapeMemberRecord, houseDistrict, RECORD_VOTE_LIMIT } from '../../shared/memberRecord.js'
-import { shapeMembers, groupMembers } from '../../shared/membersIndex.js'
+import { loadMembersIndex, groupMembers } from '../../shared/membersIndex.js'
 import { partyBreaks } from '../../shared/partyBreaks.js'
 
 // Bill titles are sometimes stubs ("HR 4795"); treat those as unknown.
@@ -108,7 +109,7 @@ export async function getMemberPage(bioguideId) {
   const [memberRes, termsRes, statsRes, votesRes, updatedAt, bills] = await Promise.all([
     supabaseAdmin.from('politicians').select('id, name, chamber, state, district, party, photo_url, updated_at').eq('id', id).maybeSingle(),
     supabaseAdmin.from('member_congress_terms').select('congress, chamber, state, district, party, term_start, term_end').eq('bioguide_id', id).order('congress', { ascending: false }),
-    supabaseAdmin.from('member_stats').select('congress, total_votes, yea_count, nay_count, present_count, not_voting_count, party_loyalty_pct').eq('politician_id', id).order('congress', { ascending: false }).limit(1).maybeSingle(),
+    latestMemberStats(supabaseAdmin, id, 'congress, total_votes, yea_count, nay_count, present_count, not_voting_count, party_loyalty_pct'),
     supabaseAdmin.from('votes')
       .select('roll_call_id, position, voted_at, source_url, bill_id, bills:bill_id ( id, title )', { count: 'exact' })
       .eq('politician_id', id)
@@ -183,7 +184,7 @@ export async function getRecordPage(bioguideId) {
   const [memberRes, termsRes, statsRes, votesRes, updatedAt] = await Promise.all([
     supabaseAdmin.from('politicians').select('id, name, chamber, state, district, party, photo_url').eq('id', id).maybeSingle(),
     supabaseAdmin.from('member_congress_terms').select('congress, chamber, state, district, party, term_start, term_end').eq('bioguide_id', id).order('congress', { ascending: false }),
-    supabaseAdmin.from('member_stats').select('congress, total_votes, yea_count, nay_count, present_count, not_voting_count').eq('politician_id', id).order('congress', { ascending: false }).limit(1).maybeSingle(),
+    latestMemberStats(supabaseAdmin, id, 'congress, total_votes, yea_count, nay_count, present_count, not_voting_count'),
     supabaseAdmin.from('votes')
       .select('roll_call_id, position, voted_at, source_url, bill_id, bills:bill_id ( id, title )', { count: 'exact' })
       .eq('politician_id', id)
@@ -417,31 +418,12 @@ async function latestPartyBreaks(rollCallId) {
   return partyBreaks((data || []).map((v) => ({ position: v.position, member: v.politicians })))
 }
 
-// Public members index (/members): the same set the members sitemap lists,
-// every politician with at least one recorded vote. Sorted by name within
-// each group. Throws on a failed read so prerender serves the plain shell
-// instead of caching a partial list.
-const PAGE = 1000
-
-async function fetchAllRows(table, columns, modify, orderBy) {
-  const out = []
-  for (let from = 0; ; from += PAGE) {
-    let q = supabaseAdmin.from(table).select(columns).order(orderBy).range(from, from + PAGE - 1)
-    if (modify) q = modify(q)
-    const rows = must(await q, table) || []
-    out.push(...rows)
-    if (rows.length < PAGE) break
-  }
-  return out
-}
-
-export async function getMembersIndex() {
-  const [politicians, stats, openTerms, updatedAt] = await Promise.all([
-    fetchAllRows('politicians', 'id, name, chamber, state, district, party', null, 'id'),
-    fetchAllRows('member_stats', 'politician_id, total_votes', (q) => q.gt('total_votes', 0), 'politician_id'),
-    fetchAllRows('member_congress_terms', 'bioguide_id, congress, district', (q) => q.is('term_end', null), 'bioguide_id'),
+// Public members index (/members). Read failures are propagated so prerender
+// serves the plain shell instead of caching a partial list.
+export async function getMembersIndex(now = new Date()) {
+  const [data, updatedAt] = await Promise.all([
+    loadMembersIndex(supabaseAdmin, now),
     lastRun(),
   ])
-  const members = shapeMembers({ politicians, votedIds: new Set(stats.map((r) => r.politician_id)), openTerms })
-  return { kind: 'members', members, groups: groupMembers(members), total: members.length, indexable: true, updatedAt }
+  return { kind: 'members', ...data, groups: groupMembers(data.members), indexable: true, updatedAt }
 }

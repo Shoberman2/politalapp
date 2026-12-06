@@ -2,14 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import SEO from './SEO'
 import { getMembersIndex, membersFromPrerender, groupMembers } from '../services/membersIndex'
-import { MEMBER_GROUPS, MEMBERS_CONGRESS, memberSeat } from '../../shared/membersIndex.js'
+import { MEMBER_GROUPS, MEMBERS_H1, membersIndexDescription, membersIndexTitle, memberSeat } from '../../shared/membersIndex.js'
 import { memberPath } from '../../shared/memberSlug.js'
 import { ordinalCongress, partyLetter } from '../../shared/memberRecord.js'
 import { toStateName } from '../utils/states'
 import '../styles/InfoPage.css'
 import '../styles/MembersIndex.css'
-
-const DESCRIPTION = `Every member of the ${ordinalCongress(MEMBERS_CONGRESS)} U.S. Congress with a recorded vote: senators, representatives and delegates, each linked to a source-cited voting record.`
 
 // The server-rendered page embeds its list; the first render needs no fetch.
 function readEmbedded() {
@@ -39,17 +37,18 @@ export default function MembersIndex() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const congress = data?.congress
   const groups = useMemo(() => (data ? groupMembers(data.members) : null), [data])
 
   return (
     <div className="bw info-page ip-wide members-index">
-      <SEO title={`Members of Congress, ${ordinalCongress(MEMBERS_CONGRESS)} Congress`} description={DESCRIPTION} path="/members" />
+      <SEO title={membersIndexTitle(congress)} description={membersIndexDescription(congress)} path="/members" />
       <section className="ip-hero">
         <div className="ip-inner">
-          <h1 className="ip-title">Members of Congress</h1>
+          <h1 className="ip-title">{MEMBERS_H1}</h1>
           <p className="ip-lede">
             {data
-              ? `${data.total} members with a recorded vote in the ${ordinalCongress(MEMBERS_CONGRESS)} Congress. Each page lists the member's votes, linked to the official roll call.`
+              ? `${data.total} members with a recorded vote in the ${ordinalCongress(congress)} Congress. Each page lists the member's votes, linked to the official roll call.`
               : failed ? 'The list could not be loaded. Try again in a moment.' : 'Loading the list of members.'}
           </p>
         </div>

@@ -45,12 +45,12 @@ export const PROXY_SERVICES = {
     forced: { format: 'json' },
     clamp: { limit: [1, 250], offset: [0, 100_000] },
     // /member, /member/:id, /member/:id/sponsored-legislation,
-    // /member/congress/:congress/:state[/:district] (the iOS app's district lookup),
+    // /member/congress/:congress[/:state[/:district]] (the iOS app's district lookup),
     // /bill[/:congress[/:type[/:number[/summaries|text|cosponsors|committees|actions]]]],
     // /house-vote/:congress[/...], /vote/:congress/:chamber/:roll (recordedVotes urls).
     allow: [
       new RegExp(`^/member(?:/${SEGMENT}(?:/sponsored-legislation)?)?/?$`),
-      /^\/member\/congress\/\d{2,3}\/[A-Za-z]{2}(?:\/\d{1,2})?\/?$/,
+      /^\/member\/congress\/\d{2,3}(?:\/[A-Za-z]{2}(?:\/\d{1,2})?)?\/?$/,
       new RegExp(`^/bill(?:/\\d{2,3}(?:/[a-z]{1,8}(?:/\\d{1,6}(?:/(?:summaries|text|cosponsors|committees|actions))?)?)?)?/?$`),
       new RegExp(`^/house-vote(?:/${SEGMENT}){1,4}/?$`),
       new RegExp(`^/vote(?:/${SEGMENT}){1,4}/?$`),

@@ -12,13 +12,14 @@ const services = vi.hoisted(() => ({
   searchBills: vi.fn(),
   getTrendingBills: vi.fn(),
   searchBillsInDb: vi.fn(),
+  getLatestBillCongress: vi.fn(),
 }))
 
 vi.mock('../../src/services/congress', () => ({
   searchBills: services.searchBills,
   getTrendingBills: services.getTrendingBills,
 }))
-vi.mock('../../src/services/billsDb', () => ({ searchBillsInDb: services.searchBillsInDb }))
+vi.mock('../../src/services/billsDb', () => ({ getLatestBillCongress: services.getLatestBillCongress, searchBillsInDb: services.searchBillsInDb }))
 
 import BillsPage from '../../src/components/BillsPage'
 
@@ -49,13 +50,16 @@ function renderPage() {
 }
 
 beforeEach(() => {
+  vi.setSystemTime(new Date('2026-12-06T12:00:00Z'))
   Object.values(services).forEach((mock) => mock.mockReset())
   services.getTrendingBills.mockResolvedValue([])
+  services.getLatestBillCongress.mockResolvedValue(119)
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
@@ -108,5 +112,27 @@ describe('BillsPage when Congress.gov is unavailable', () => {
     renderPage()
 
     await waitFor(() => expect(screen.getByText(/Failed to load bills: database unavailable/)).toBeInTheDocument())
+  })
+})
+
+describe('BillsPage at the new Congress boundary', () => {
+  it('offers 120 while browsing the available 119 archive', async () => {
+    vi.setSystemTime(new Date('2027-01-03T12:00:00Z'))
+    services.searchBillsInDb.mockResolvedValue(dbPage(1))
+    renderPage()
+    expect(await screen.findByText('Database Bill 1')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Congress' })).toHaveValue('119')
+    expect(screen.getByRole('option', { name: /120th Congress/ })).toBeInTheDocument()
+    expect(services.searchBills).not.toHaveBeenCalled()
+  })
+
+  it('starts on 120 once there is data there', async () => {
+    vi.setSystemTime(new Date('2027-01-03T12:00:00Z'))
+    services.getLatestBillCongress.mockResolvedValue(120)
+    services.searchBills.mockResolvedValue({ bills: [{ ...dbPage(1, 1)[0], congress: 120, title: 'New Congress Bill' }] })
+    renderPage()
+    expect(await screen.findByText('New Congress Bill')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Congress' })).toHaveValue('120')
+    expect(screen.getByRole('option', { name: /119th Congress/ })).toBeInTheDocument()
   })
 })

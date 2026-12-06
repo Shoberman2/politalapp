@@ -1,21 +1,5 @@
-/**
- * Congress utility helpers — single source of truth for "what Congress is it".
- *
- * Replaces ~10 hardcoded `congress = 119` literals across the codebase that
- * the historical-chamber feature would otherwise have to track manually.
- *
- * The 20th Amendment (1933) fixed Congress start/end at January 3. Every
- * Congress runs January 3 of odd years through January 3 of the next odd
- * year. The 119th Congress is 2025-01-03 through 2027-01-03.
- *
- * Public exports:
- *   - getCurrentCongress(): number               — defaults to today's Congress
- *   - getCurrentCongressForDate(date): number    — maps any date to its Congress
- *   - parseCongressParam(value): number          — URL/query-param parsing with
- *                                                  validation
- *   - InvalidCongressError                       — thrown by parseCongressParam
- *   - CONGRESS_MIN / CONGRESS_MAX                — UI scrubber bounds
- */
+import { getCurrentCongress } from '../../shared/congressCalendar.js';
+export { getCurrentCongress, getCurrentCongressForDate } from '../../shared/congressCalendar.js';
 
 /** Lowest Congress backfilled by the historical-chamber feature (E6 cherry-pick). */
 export const CONGRESS_MIN = 93;
@@ -25,15 +9,6 @@ export const BILL_CONGRESS_MIN = 107;
 
 /** Start date for the 107th Congress, used to keep all-Congress bill search in range. */
 export const BILL_ARCHIVE_START_DATE = '2001-01-03';
-
-/**
- * Highest Congress the app knows about. Bump this when a new Congress begins.
- * `getCurrentCongress()` derives this dynamically from today's date too, but
- * the constant is useful for static UI bounds (e.g. scrubber max).
- *
- * Verified: as of 2026-05, the current Congress is 119.
- */
-export const CONGRESS_MAX = 119;
 
 /**
  * The 119th Congress began on January 3, 2025. Every Congress before/after
@@ -52,50 +27,10 @@ export class InvalidCongressError extends Error {
 }
 
 /**
- * Maps any date to the Congress number that was in session on that date.
- *
- * Congress N runs from Jan 3 of (ANCHOR_START_YEAR + 2 * (N - ANCHOR_CONGRESS))
- * to Jan 3 of (ANCHOR_START_YEAR + 2 * (N - ANCHOR_CONGRESS + 1)).
- *
- * Example: getCurrentCongressForDate(new Date('2026-05-21')) → 119
- *          getCurrentCongressForDate(new Date('2001-02-15')) → 107
- *          getCurrentCongressForDate(new Date('1973-04-01')) → 93
- */
-export function getCurrentCongressForDate(date: Date): number {
-  const year = date.getUTCFullYear();
-  const month = date.getUTCMonth(); // 0-indexed: Jan=0
-  const day = date.getUTCDate();
-
-  // If we're past January 3, we're in the Congress that began this year (odd)
-  // or last year (even). If we're on Jan 1-2 of an odd year, we're still in
-  // the previous Congress.
-  let referenceYear = year;
-  if (year % 2 === 1 && (month === 0 && day < 3)) {
-    // Odd year, before Jan 3: still in the previous Congress.
-    referenceYear = year - 1;
-  } else if (year % 2 === 0) {
-    // Even year: we're in the Congress that began the previous odd year.
-    referenceYear = year - 1;
-  }
-
-  const congressOffset = Math.floor((referenceYear - ANCHOR_START_YEAR) / 2);
-  return ANCHOR_CONGRESS + congressOffset;
-}
-
-/**
- * Returns the Congress in session today.
- *
- * Accepts an optional `now` parameter for testability.
- */
-export function getCurrentCongress(now: Date = new Date()): number {
-  return getCurrentCongressForDate(now);
-}
-
-/**
  * Parses a Congress value from a URL param / user input / API arg.
  *
  * Accepts:
- *   - integers in [CONGRESS_MIN, CONGRESS_MAX]
+ *   - integers in [CONGRESS_MIN, getCurrentCongress(now)]
  *   - numeric strings of the same
  *
  * Throws InvalidCongressError on:
@@ -107,7 +42,7 @@ export function getCurrentCongress(now: Date = new Date()): number {
  * Use this at every entry point (route param, query string, public service
  * function) so the rest of the codebase can assume Congress is a valid int.
  */
-export function parseCongressParam(value: unknown): number {
+export function parseCongressParam(value: unknown, now = new Date()): number {
   if (value === null || value === undefined || value === '') {
     throw new InvalidCongressError(value, 'Congress is required');
   }
@@ -131,10 +66,11 @@ export function parseCongressParam(value: unknown): number {
   if (!Number.isInteger(n)) {
     throw new InvalidCongressError(value, `Congress must be an integer; got ${n}`);
   }
-  if (n < CONGRESS_MIN || n > CONGRESS_MAX) {
+  const max = getCurrentCongress(now);
+  if (n < CONGRESS_MIN || n > max) {
     throw new InvalidCongressError(
       value,
-      `Congress ${n} is out of range; valid range is ${CONGRESS_MIN}-${CONGRESS_MAX}`
+      `Congress ${n} is out of range; valid range is ${CONGRESS_MIN}-${max}`
     );
   }
   return n;

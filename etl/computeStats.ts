@@ -13,6 +13,7 @@
  */
 
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { getCurrentCongress } from '../shared/congressCalendar.js';
 import type { ETLConfig, MemberStats } from './types.js';
 import { logger, chunk } from './utils.js';
 
@@ -88,7 +89,7 @@ export interface ComputeStatsResult {
  */
 export async function computeMemberStats(
   config: ETLConfig,
-  congress: number = 119
+  congress: number = getCurrentCongress()
 ): Promise<ComputeStatsResult> {
   const result: ComputeStatsResult = { membersProcessed: 0, errors: [] };
 
@@ -97,24 +98,9 @@ export async function computeMemberStats(
   });
 
   try {
-    // 1. Fetch all politicians
-    logger.info('Fetching politicians for stats computation...');
-    const { data: politicians, error: polError } = await supabase
-      .from('politicians')
-      .select('id, party');
-
-    if (polError || !politicians) {
-      result.errors.push(`Failed to fetch politicians: ${polError?.message}`);
-      return result;
-    }
-
-    const politicianMap = new Map<string, string>(); // id -> party code
-    for (const p of politicians as PoliticianRow[]) {
-      politicianMap.set(p.id, p.party);
-    }
-
-    // 2. Fetch all votes with roll_call_id
-    logger.info('Fetching votes for stats computation...');
+    // Use the roll call identity, since a bill can be null and the two
+    // Congresses can both hold votes on the transition date.
+    logger.info(`Fetching votes for Congress ${congress} stats computation...`);
     const allVotes: VoteRow[] = [];
     let offset = 0;
     const pageSize = 1000;
@@ -123,6 +109,7 @@ export async function computeMemberStats(
       const { data: voteBatch, error: voteError } = await supabase
         .from('votes')
         .select('politician_id, roll_call_id, position')
+        .or(`roll_call_id.like.house-${congress}-%,roll_call_id.like.senate-${congress}-%`)
         // Order is REQUIRED for correctness, not tidiness: Postgres gives no
         // stable row order without it, so paging 200k+ rows by offset can
         // silently repeat some rows and skip others — and a skipped roll call
@@ -132,7 +119,7 @@ export async function computeMemberStats(
 
       if (voteError) {
         result.errors.push(`Failed to fetch votes at offset ${offset}: ${voteError.message}`);
-        break;
+        return result;
       }
 
       if (!voteBatch || voteBatch.length === 0) break;
@@ -142,12 +129,28 @@ export async function computeMemberStats(
       if (voteBatch.length < pageSize) break;
     }
 
-    logger.info(`Loaded ${allVotes.length} votes for ${politicianMap.size} politicians`);
-
     if (allVotes.length === 0) {
       logger.warn('No votes found, skipping stats computation');
       return result;
     }
+
+    // Only load participating members, in batches below the Data API row cap.
+    const votesByMember = new Map<string, VoteRow[]>();
+    for (const vote of allVotes) {
+      const memberVotes = votesByMember.get(vote.politician_id);
+      if (memberVotes) memberVotes.push(vote);
+      else votesByMember.set(vote.politician_id, [vote]);
+    }
+    const politicianMap = new Map<string, string>();
+    for (const ids of chunk([...votesByMember.keys()], 200)) {
+      const { data, error } = await supabase.from('politicians').select('id, party').in('id', ids);
+      if (error || !data) {
+        result.errors.push(`Failed to fetch politicians: ${error?.message}`);
+        return result;
+      }
+      for (const p of data as PoliticianRow[]) politicianMap.set(p.id, p.party);
+    }
+    logger.info(`Loaded ${allVotes.length} votes for ${politicianMap.size} politicians`);
 
     // 3. Group votes by roll_call_id
     const rollCalls = new Map<string, VoteRow[]>();
@@ -271,7 +274,7 @@ export async function computeMemberStats(
       const effectiveParty = getEffectiveParty(politicianId, partyCode);
 
       // Get this member's votes
-      const memberVotes = allVotes.filter(v => v.politician_id === politicianId);
+      const memberVotes = votesByMember.get(politicianId) ?? [];
       if (memberVotes.length === 0) continue;
 
       let yeaCount = 0;

@@ -22,7 +22,7 @@ describe('MembersIndex', () => {
   it('renders from the prerendered list without fetching, with slugged links', () => {
     const el = document.createElement('script')
     el.type = 'application/json'; el.id = '__bw_page'
-    el.textContent = JSON.stringify({ kind: 'members', total: 2, members })
+    el.textContent = JSON.stringify({ kind: 'members', congress: 119, total: 2, members })
     document.body.appendChild(el)
     renderPage()
     expect(services.getMembersIndex).not.toHaveBeenCalled()
@@ -33,9 +33,10 @@ describe('MembersIndex', () => {
   })
 
   it('fetches the list after client-side navigation', async () => {
-    services.getMembersIndex.mockResolvedValue({ members, total: 2 })
+    services.getMembersIndex.mockResolvedValue({ congress: 120, members, total: 2 })
     renderPage()
     await waitFor(() => expect(screen.getByRole('link', { name: 'Nancy Pelosi' })).toBeTruthy())
+    expect(screen.getByText(/120th Congress/)).toBeInTheDocument()
     expect(services.getMembersIndex).toHaveBeenCalledTimes(1)
   })
 
