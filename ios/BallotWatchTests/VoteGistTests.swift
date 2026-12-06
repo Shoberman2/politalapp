@@ -29,6 +29,42 @@ final class VoteGistTests: XCTestCase {
         XCTAssertEqual(vote.gist(cached: [:]), Glossary.entry("cloture")!.def + " An executive resolution on nominations.")
     }
 
+    private func groupedVote(_ roll: String, _ bill: String?, _ day: String) -> ProfileVote {
+        let vote = BallotWatchAPI.VoteWithBill(politicianID: "B000490", billID: nil, rollCallID: roll,
+                                               positionRaw: "Yea", votedAt: day, sourceURL: nil, bill: nil)
+        let call = RollCall(id: roll, billID: bill, question: nil, description: nil, votedAt: day, createdAt: nil)
+        return ProfileVote(vote: vote, call: call, stats: nil, fallbackTitle: nil)
+    }
+
+    func testVoteBlocksPreserveDayBillAndRollCallFeedOrder() {
+        let a = groupedVote("first", "119-hr-1", "2026-12-01")
+        let b = groupedVote("second", "119-hr-2", "2026-12-01")
+        let c = groupedVote("third", "119-hr-1", "2026-12-03")
+        let d = groupedVote("fourth", "119-hr-1", "2026-12-01T22:00:00Z")
+        let groups = PoliticianDetailModel.dayGroups([a, b, c, d], calendar: PoliticianDetailModel.voteCalendar)
+        XCTAssertEqual(groups.map(\.date), [a.vote.date, c.vote.date])
+        XCTAssertEqual(groups.map { $0.blocks.map(\.id) }, [[a.id, b.id], [c.id]])
+        XCTAssertEqual(groups.first?.blocks.first?.additional.map(\.id), [d.id])
+        XCTAssertTrue(groups.last?.blocks.first?.additional.isEmpty == true)
+    }
+
+    func testBilllessVotesRemainSeparateOnTheSameDay() {
+        let a = groupedVote("cloture", nil, "2026-12-03")
+        let b = groupedVote("nomination", nil, "2026-12-03")
+        let groups = PoliticianDetailModel.dayGroups([a, b], calendar: PoliticianDetailModel.voteCalendar)
+        XCTAssertEqual(groups.map { $0.blocks.map(\.id) }, [[a.id, b.id]])
+    }
+
+    func testVoteDateLabelAddsYearOutsideCurrentCalendarYear() throws {
+        let calendar = PoliticianDetailModel.voteCalendar
+        let now = try XCTUnwrap(DateParsing.date(from: "2026-01-01"))
+        let past = try XCTUnwrap(DateParsing.date(from: "2025-12-03"))
+        let day = try XCTUnwrap(DateParsing.date(from: "2026-12-03"))
+        XCTAssertEqual(PoliticianDetailModel.voteDateLabel(day, weekday: true, now: now, calendar: calendar), "Thu, Dec 3")
+        XCTAssertEqual(PoliticianDetailModel.voteDateLabel(past, weekday: true, now: now, calendar: calendar), "Wed, Dec 3, 2025")
+        XCTAssertEqual(PoliticianDetailModel.voteDateLabel(day, weekday: false, now: now, calendar: calendar), "Dec 3")
+    }
+
     private func resultVote(_ question: String?, _ yes: Int, _ no: Int, senate: Bool = false) -> ProfileVote {
         let id = senate ? "senate-119-1-6" : "house-119-2-339"
         let call = RollCall(id: id, billID: "119-hr-3495", question: question, description: nil, votedAt: nil, createdAt: nil)

@@ -90,6 +90,80 @@ struct VoteRow: View {
     }
 }
 
+struct VoteBlock: View {
+    struct Line: Identifiable {
+        let id: String
+        let position: String
+        var date: String?
+        var result: String?
+        let open: () -> Void
+
+        var detail: String { [date, result].compactMap { $0 }.joined(separator: " · ") }
+    }
+
+    let title: String
+    let first: Line
+    var additional: [Line] = []
+    var gist: String?
+    var loadingGist = false
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Group {
+            if additional.isEmpty {
+                button(first) {
+                    VStack(alignment: .leading, spacing: 6) { billTitle; voteLine(first); description }
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    // The first line supplies the equivalent VoiceOver action.
+                    button(first) { billTitle }.accessibilityHidden(true)
+                    ForEach([first] + additional) { line in
+                        button(line) { voteLine(line).frame(minHeight: 40, alignment: .leading) }
+                    }
+                    if gist != nil || loadingGist {
+                        button(first) { description }.accessibilityHidden(true)
+                    }
+                }
+            }
+        }
+        .multilineTextAlignment(.leading)
+    }
+
+    private var billTitle: some View {
+        Text(title).font(Typo.rowTitle).foregroundStyle(theme.ink).lineLimit(3)
+            .allowsTightening(size.isAccessibilitySize)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func voteLine(_ line: Line) -> some View {
+        let position = Text(line.position).fontWeight(.semibold).foregroundColor(theme.ink)
+        let suffix = line.detail.isEmpty ? "" : " · " + line.detail
+        return Text("\(position)\(suffix)").font(Typo.secondary).foregroundStyle(theme.ink2)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var description: some View {
+        if let gist {
+            Text(gist).font(Typo.secondary).foregroundStyle(theme.ink2).lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        } else if loadingGist {
+            Skeleton { Text("Bill description").font(Typo.secondary) }
+        }
+    }
+
+    private func button<Content: View>(_ line: Line, @ViewBuilder label: () -> Content) -> some View {
+        Button(action: line.open) {
+            label().frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel([title, line.position, line.detail].filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityValue(line.id == first.id ? gist ?? "" : "")
+        .accessibilityIdentifier("profileVote")
+    }
+}
+
 struct FactRow: View {
     struct Fact: Identifiable {
         let value: String

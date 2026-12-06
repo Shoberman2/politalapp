@@ -84,5 +84,15 @@ final class MembersTests: SmokeTestCase {
         let money = app.staticTexts["Money"]
         let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: money)
         XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 60), .completed)
+
+        // The second July 22 amendment has a different tally from the first.
+        let tally = "Amendment passed 232 to 199"
+        let amendment = app.buttons.matching(identifier: "profileVote")
+            .matching(NSPredicate(format: "label CONTAINS %@", tally)).firstMatch
+        XCTAssertTrue(amendment.exists)
+        XCTAssertTrue(amendment.label.contains("National Defense Authorization Act"))
+        amendment.tap()
+        XCTAssertTrue(app.staticTexts["How It Split"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts[tally + "."].exists)
     }
 }

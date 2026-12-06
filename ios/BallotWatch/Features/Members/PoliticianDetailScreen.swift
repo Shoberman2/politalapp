@@ -162,38 +162,60 @@ struct PoliticianDetailScreen: View {
                 Text("Against their party").tag(true)
             }.pickerStyle(.segmented)
             if model.loading && model.votes.isEmpty {
-                Skeleton { VoteRow(position: "Voted Yes", date: "Nov 11", title: "Congressional vote") }
+                Skeleton {
+                    VoteBlock(title: "Congressional vote", first: .init(id: "loading", position: "Voted Yes", open: {}),
+                              gist: "Bill description")
+                }
             } else if let error = model.voteError {
                 Text(error).plainType(.secondary)
                 Button("Try again") { Task { await model.loadVotes() } }.buttonStyle(SecondaryButtonStyle())
             } else if model.visible.isEmpty {
                 Text(model.againstOnly ? "No recorded votes against their party." : "No recorded votes for this Congress.").plainType(.secondary)
             }
-            ForEach(model.visible) { row($0) }
+            if !model.visible.isEmpty { recentDays }
             if model.visible.count < model.filtered.count {
                 Button("Show more") { model.limit += 10 }.buttonStyle(SecondaryButtonStyle())
             }
         }
     }
 
-    private func row(_ item: ProfileVote) -> some View {
-        Button { selected = .vote(item) } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                VoteRow(position: item.position, date: MembersFormat.shortDate(item.vote.date), title: item.title,
-                        gist: item.gist(cached: gists.summaries)).lineLimit(2)
-                if let id = item.billID, !gists.checked.contains(id), !gists.failed.contains(id) {
-                    Skeleton { Text("Bill description").font(Typo.secondary) }
+    private var recentDays: some View {
+        VStack(alignment: .leading, spacing: 36) {
+            ForEach(PoliticianDetailModel.dayGroups(model.visible, calendar: PoliticianDetailModel.voteCalendar)) { group in
+                VStack(alignment: .leading, spacing: 12) {
+                    if let date = group.date {
+                        Text(PoliticianDetailModel.voteDateLabel(date, weekday: true, calendar: PoliticianDetailModel.voteCalendar))
+                            .font(Typo.secondary).fontWeight(.semibold).foregroundStyle(theme.ink3)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    VStack(alignment: .leading, spacing: 28) {
+                        ForEach(group.blocks) { block($0) }
+                    }
                 }
-                if let result = item.result { Text(result).plainType(.secondary) }
-            }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle()).accessibilityElement(children: .combine)
-        }.buttonStyle(.plain).accessibilityIdentifier("profileVote")
+            }
+        }
     }
+
+    private func block(_ votes: PoliticianDetailModel.BillBlock, includeDate: Bool = false) -> some View {
+        func line(_ item: ProfileVote) -> VoteBlock.Line {
+            let date = includeDate ? item.vote.date.map {
+                PoliticianDetailModel.voteDateLabel($0, weekday: false, calendar: PoliticianDetailModel.voteCalendar)
+            } : nil
+            return VoteBlock.Line(id: item.id, position: item.position, date: date, result: item.result) { selected = .vote(item) }
+        }
+        let first = votes.first
+        let loading = first.billID.map { !gists.checked.contains($0) && !gists.failed.contains($0) } ?? false
+        return VoteBlock(title: first.title, first: line(first), additional: votes.additional.map(line),
+                         gist: first.gist(cached: gists.summaries), loadingGist: loading)
+    }
+
     @ViewBuilder private func pattern(_ title: String, _ items: [ProfileVote]) -> some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 heading(title)
-                ForEach(items) { row($0) }
+                VStack(alignment: .leading, spacing: 28) {
+                    ForEach(items) { block(.init(first: $0), includeDate: true) }
+                }
             }
         }
     }
@@ -231,6 +253,57 @@ final class PoliticianDetailModel: ObservableObject {
     @Published var limit = 10
     private var loaded = false
     init(politician: Politician) { self.politician = politician }
+
+    struct BillBlock: Identifiable {
+        let first: ProfileVote
+        var additional: [ProfileVote] = []
+        var id: String { first.id }
+    }
+
+    struct DayGroup: Identifiable {
+        let date: Date?
+        var blocks: [BillBlock] = []
+        var id: Date? { date }
+    }
+
+    // Vote dates arrive as UTC calendar dates. Local midnight conversion could
+    // otherwise move a House vote to the previous day on a US phone.
+    static let voteCalendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        return calendar
+    }()
+
+    static func dayGroups(_ votes: [ProfileVote], calendar: Calendar) -> [DayGroup] {
+        var groups: [DayGroup] = []
+        var days: [Date?: Int] = [:]
+        var bills: [Date: [String: Int]] = [:]
+        for vote in votes {
+            let day = vote.vote.date.map(calendar.startOfDay(for:))
+            let index = days[day] ?? groups.count
+            if index == groups.count {
+                days[day] = index
+                groups.append(DayGroup(date: day))
+            }
+            if let day, let bill = vote.billID, let block = bills[day]?[bill] {
+                groups[index].blocks[block].additional.append(vote)
+            } else {
+                if let day, let bill = vote.billID { bills[day, default: [:]][bill] = groups[index].blocks.count }
+                groups[index].blocks.append(BillBlock(first: vote))
+            }
+        }
+        return groups
+    }
+
+    static func voteDateLabel(_ date: Date, weekday: Bool, now: Date = .now, calendar: Calendar) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        let sameYear = calendar.isDate(date, equalTo: now, toGranularity: .year)
+        formatter.dateFormat = (weekday ? "EEE, " : "") + "MMM d" + (sameYear ? "" : ", yyyy")
+        return formatter.string(from: date)
+    }
 
     var name: String { profile?.directOrderName ?? politician.name }
     var congress: Int { stats?.congress ?? MembersCongress.current }
