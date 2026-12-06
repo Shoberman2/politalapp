@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { getSponsorActivity } from '../services/billsDb'
-import { CONGRESS_MAX } from '../utils/congressUtil'
 import { InfoTip } from './Tooltip'
 import '../styles/SponsorActivityBadge.css'
 import { InfoDot } from './Term'
@@ -13,7 +12,7 @@ import { InfoDot } from './Term'
  * Behind VITE_BILLS_SHOW_SPONSOR_FILTER (same flag as the BillsPage pills :
  * both surfaces depend on the same sponsor data being persisted).
  */
-export default function SponsorActivityBadge({ bioguideId, congress = CONGRESS_MAX }) {
+export default function SponsorActivityBadge({ bioguideId, congress }) {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)

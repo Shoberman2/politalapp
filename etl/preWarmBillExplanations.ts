@@ -20,6 +20,7 @@
  * (default 2,000) and leaves the rest for readers.
  */
 
+import { getCurrentCongress } from '../shared/congressCalendar.js';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import type { ETLConfig } from './types.js';
 import { logger, sleep } from './utils.js';
@@ -76,7 +77,7 @@ async function pagedIds(
 }
 
 async function fetchCandidates(supabase: SupabaseClient, maxBills: number): Promise<BillRow[]> {
-  const congresses = (process.env.ETL_EXPLAIN_CONGRESSES || '119')
+  const congresses = (process.env.ETL_EXPLAIN_CONGRESSES || String(getCurrentCongress()))
     .split(',')
     .map((c) => c.trim())
     .filter((c) => /^\d+$/.test(c));

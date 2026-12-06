@@ -6,7 +6,7 @@ import { resolveMemberImageUrl, handleMemberPhotoError } from '../utils/memberIm
 import { parsePhotoAttribution } from '../utils/photoAttribution'
 import {
   BILL_CONGRESS_MIN,
-  CONGRESS_MAX,
+  getCurrentCongress,
   formatCongressLabel,
   getCongressEndYear,
   getCongressStartYear,
@@ -292,7 +292,7 @@ function PoliticianDetail() {
         note,
         startYear: startYear || 0,
         termStart: term.term_start || `${term.startYear || ''}`,
-        isCurrent: !term.term_end && !term.endYear && (!congress || congress === CONGRESS_MAX),
+        isCurrent: !term.term_end && !term.endYear && (!congress || congress === getCurrentCongress()),
         endYear,
       }
     })
@@ -365,7 +365,7 @@ function PoliticianDetail() {
           {standfirst && <p className="pol-standfirst">{standfirst}</p>}
           {tallySentence && <p className="pol-tally">{tallySentence}</p>}
           {SHOW_SPONSOR_FILTER && bioguideId && (
-            <SponsorActivityBadge bioguideId={bioguideId} congress={currentTerm?.congress || CONGRESS_MAX} />
+            <SponsorActivityBadge bioguideId={bioguideId} />
           )}
           <dl className="pol-meta-grid">
             {chamber && (

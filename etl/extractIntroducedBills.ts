@@ -19,6 +19,7 @@
  * are logged but not fatal — the vote pipeline must not regress if this fails.
  */
 
+import { getCurrentCongress } from '../shared/congressCalendar.js';
 import type {
   Bill,
   BillCommitteeRouting,
@@ -482,18 +483,6 @@ export async function extractIntroducedBills(
 // =============================================================================
 // HELPERS
 // =============================================================================
-
-function getCurrentCongress(): number {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth() + 1;
-  const day = now.getDate();
-
-  let congressYear = year;
-  if (month === 1 && day < 3) congressYear = year - 1;
-
-  return Math.floor((congressYear - 1789) / 2) + 1;
-}
 
 function getDateTimeRange(daysBack: number): {
   fromDateTime: string;

@@ -122,7 +122,7 @@ describe('Congress bills request fan-out regression', () => {
       throw new Error(`Unexpected request: ${path}`)
     })
 
-    const results = await getTrendingBills()
+    const results = await getTrendingBills(new Date('2026-12-06T12:00:00Z'))
 
     expect(results).toHaveLength(1)
     expect(mocks.axiosGet).toHaveBeenCalledWith('/bill/119', expect.any(Object))

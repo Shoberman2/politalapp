@@ -17,6 +17,7 @@
  * - GET /v3/bill/{congress}/{type}/{number} - Bill details
  */
 
+import { getCurrentCongress } from '../shared/congressCalendar.js';
 import type {
   ExtractedVoteData,
   CongressVoteDetail,
@@ -214,35 +215,23 @@ interface MemberListResponse {
  * This is the main entry point for the extract phase.
  */
 export async function extractRecentVotes(
-  config: ETLConfig
+  config: ETLConfig,
+  now = new Date(),
 ): Promise<ExtractedVoteData[]> {
-  const { fromDate, toDate } = getDateRange(config.daysBack);
+  const { fromDate, toDate } = getDateRange(config.daysBack, now);
   logger.info(`Extracting votes from ${fromDate} to ${toDate}`);
 
   const extractedVotes: ExtractedVoteData[] = [];
-  const congress = getCurrentCongress();
+  const current = getCurrentCongress(now);
+  const earliest = getCurrentCongress(new Date(fromDate));
 
-  // Extract House votes
-  logger.info('Fetching House roll call votes...');
-  const houseVotes = await extractChamberVotes(
-    config,
-    'house',
-    congress,
-    fromDate,
-    toDate
-  );
-  extractedVotes.push(...houseVotes);
-
-  // Extract Senate votes
-  logger.info('Fetching Senate roll call votes...');
-  const senateVotes = await extractChamberVotes(
-    config,
-    'senate',
-    congress,
-    fromDate,
-    toDate
-  );
-  extractedVotes.push(...senateVotes);
+  // Fetch both Congresses when the lookback crosses the turnover, starting
+  // with the newest so the per-run vote cap still prioritizes recent votes.
+  for (let congress = current; congress >= earliest; congress--) {
+    extractedVotes.push(...await extractChamberVotes(config, 'house', congress, fromDate, toDate));
+    extractedVotes.push(...await extractChamberVotes(config, 'senate', congress, fromDate, toDate));
+    if (extractedVotes.length >= config.maxVotesPerRun) break;
+  }
 
   // Respect max votes limit
   if (extractedVotes.length > config.maxVotesPerRun) {
@@ -913,27 +902,5 @@ export async function fetchCurrentMembers(
 // =============================================================================
 // HELPER FUNCTIONS
 // =============================================================================
-
-/**
- * Calculates the current Congress number.
- *
- * Congress numbers change every 2 years on January 3rd.
- * The 1st Congress started in 1789.
- */
-function getCurrentCongress(): number {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth() + 1;
-  const day = now.getDate();
-
-  // Congress changes on January 3rd
-  let congressYear = year;
-  if (month === 1 && day < 3) {
-    congressYear = year - 1;
-  }
-
-  // Congress number = ((year - 1789) / 2) + 1, rounded down
-  return Math.floor((congressYear - 1789) / 2) + 1;
-}
 
 // Note: getSessionNumber is exported from utils.ts

@@ -15,7 +15,7 @@ vi.mock('../../src/services/congress', () => ({
   searchBills: services.searchBills,
   getTrendingBills: services.getTrendingBills,
 }))
-vi.mock('../../src/services/billsDb', () => ({ searchBillsInDb: services.searchBillsInDb }))
+vi.mock('../../src/services/billsDb', () => ({ getLatestBillCongress: async () => 119, searchBillsInDb: services.searchBillsInDb }))
 
 import AllPoliticians from '../../src/components/AllPoliticians'
 import BillsPage from '../../src/components/BillsPage'

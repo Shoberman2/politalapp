@@ -8,15 +8,13 @@ import DeskLineagePanel from './DeskLineagePanel'
 import HouseCompositionMap from './HouseCompositionMap'
 import HistoricMomentOverlay from './HistoricMomentOverlay'
 import {
-  CONGRESS_MIN,
-  CONGRESS_MAX,
   getCurrentCongress,
   parseCongressParam,
   formatCongressLabel,
   InvalidCongressError,
 } from '../utils/congressUtil'
 import { getChamberForCongress } from '../services/senateDesks'
-import { getMembersByCongress } from '../services/memberTerms'
+import { getChamberRoster } from '../services/chamberRoster'
 import { partyLetter } from '../utils/partyLetter'
 import {
   getAllCongressMetadata,
@@ -69,11 +67,9 @@ function ChamberPage() {
   const isMobile = useIsMobile()
 
   // ---- 1. Resolve the Congress from URL or default ----
-  const [congress, setCongress] = useState(() => resolveCongress(params))
-  useEffect(() => {
-    const next = resolveCongress(params)
-    if (next !== congress) setCongress(next)
-  }, [params.congress, params.momentSlug])
+  const explicitCongress = resolveCongress(params)
+  const [defaultCongress, setDefaultCongress] = useState(null)
+  const congress = explicitCongress ?? defaultCongress ?? getCurrentCongress()
 
   // ---- 2. Chamber toggle: 'senate' (default) or 'house' ----
   // /chamber/:congress/house uses a literal 'house' path segment, not a route
@@ -121,22 +117,20 @@ function ChamberPage() {
     setLoading(true)
     ;(async () => {
       try {
-        const meta = await getCongressMetadata(congress)
+        const roster = await getChamberRoster(chamberView, explicitCongress)
         if (cancelled) return
+        const [meta, chamberRows] = await Promise.all([
+          getCongressMetadata(roster.congress),
+          chamberView === 'senate' ? getChamberForCongress(roster.congress) : [],
+        ])
+        if (cancelled) return
+        if (explicitCongress == null) setDefaultCongress(roster.congress)
         setCongressMeta(meta)
-
         if (chamberView === 'senate') {
-          const [chamberRows, senators] = await Promise.all([
-            getChamberForCongress(congress),
-            getMembersByCongress(congress, 'senate'),
-          ])
-          if (cancelled) return
           setDesks(chamberRows)
-          setSenateMembers(senators)
+          setSenateMembers(roster.members)
         } else {
-          const members = await getMembersByCongress(congress, 'house')
-          if (cancelled) return
-          setHouseMembers(members)
+          setHouseMembers(roster.members)
         }
       } catch (err) {
         console.error('[ChamberPage] load failed', err)
@@ -145,7 +139,7 @@ function ChamberPage() {
       }
     })()
     return () => { cancelled = true }
-  }, [congress, chamberView])
+  }, [explicitCongress, chamberView])
 
   // Restore a desk drawer from a deep link once the chamber data is ready.
   useEffect(() => {
@@ -181,7 +175,6 @@ function ChamberPage() {
   // ---- 8. Handlers ----
   const handleCongressChange = useCallback(
     (next) => {
-      setCongress(next)
       navigate(chamberView === 'house'
         ? `/chamber/${next}/house`
         : `/chamber/${next}`,
@@ -363,7 +356,7 @@ function ChamberPage() {
 
 function resolveCongress(params) {
   // Order of preference: explicit :congress param, then the Congress of a
-  // linked historic moment, then the current Congress.
+  // linked historic moment. The loader resolves the default from roster data.
   if (!params.congress && params.momentSlug) {
     const moment = historicMoments.find((m) => m.slug === params.momentSlug)
     if (moment?.congress) return moment.congress
@@ -373,12 +366,12 @@ function resolveCongress(params) {
       return parseCongressParam(params.congress)
     } catch (e) {
       if (e instanceof InvalidCongressError) {
-        return getCurrentCongress()
+        return null
       }
       throw e
     }
   }
-  return getCurrentCongress()
+  return null
 }
 
 export default ChamberPage

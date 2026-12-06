@@ -232,7 +232,7 @@ function AllPoliticians() {
       <header className="page-masthead">
         <div className="pm-inner">
           <h1 className="pm-title">The Members Register</h1>
-          <p className="pm-deck">The <Term id="congressNumber">119th Congress</Term> has {composition.rosterTotal} members, including <Term id="delegate">delegates</Term> from D.C. and the U.S. territories, who cannot vote on final passage. The bars show how many seats each <Term id="party">party</Term> holds and how many are empty.</p>
+          <p className="pm-deck">The <Term id="congressNumber">congressional</Term> roster lists {composition.rosterTotal} members, including <Term id="delegate">delegates</Term> from D.C. and the U.S. territories, who cannot vote on final passage. The bars show how many seats each <Term id="party">party</Term> holds and how many are empty.</p>
           <div className="composition">
             <CompositionBlock
               name="House"

@@ -1,3 +1,4 @@
+import { latestMemberStats } from '../../shared/latestMemberStats.js'
 import { supabase } from '../lib/supabase'
 import { voteSourceUrl } from '../../api/_lib/rollCallResult.js'
 
@@ -11,7 +12,7 @@ import { voteSourceUrl } from '../../api/_lib/rollCallResult.js'
  * (ETL hasn't populated it yet), the Voting Pattern Analysis classifier
  * gracefully degrades to 2-signal mode.
  */
-export async function getMemberDashboardData(politicianId, limit = 500) {
+export async function getMemberDashboardData(politicianId, limit = 500, now = new Date()) {
   try {
     // Fetch votes with bill data
     const { data: votes, error: votesError } = await supabase
@@ -37,12 +38,7 @@ export async function getMemberDashboardData(politicianId, limit = 500) {
     }
 
     // Fetch member stats separately (single row)
-    const { data: stats, error: statsError } = await supabase
-      .from('member_stats')
-      .select('*')
-      .eq('politician_id', politicianId)
-      .limit(1)
-      .maybeSingle()
+    const { data: stats, error: statsError } = await latestMemberStats(supabase, politicianId, '*', now)
 
     if (statsError) {
       console.warn('[SupabaseVotes] Stats query failed:', statsError.message)

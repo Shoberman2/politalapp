@@ -4,6 +4,7 @@
 // Never anything from campaign-finance tables.
 
 import { createClient } from '@supabase/supabase-js'
+import { latestMemberStats } from '../../shared/latestMemberStats.js'
 import { shapeMemberRecord } from '../../shared/memberRecord.js'
 
 const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
@@ -22,7 +23,7 @@ export async function fetchRecordCardData(bioguideId, supabase = db()) {
   const [memberRes, termsRes, statsRes, metaRes] = await Promise.all([
     supabase.from('politicians').select('id, name, chamber, state, district, party').eq('id', id).maybeSingle(),
     supabase.from('member_congress_terms').select('congress, district, term_start, term_end').eq('bioguide_id', id).order('congress', { ascending: false }).limit(4),
-    supabase.from('member_stats').select('congress, total_votes, yea_count, nay_count, present_count, not_voting_count').eq('politician_id', id).order('congress', { ascending: false }).limit(1).maybeSingle(),
+    latestMemberStats(supabase, id, 'congress, total_votes, yea_count, nay_count, present_count, not_voting_count'),
     supabase.from('etl_metadata').select('value').eq('key', 'last_successful_run').maybeSingle(),
   ])
   // Any failed read throws, so og.jsx serves its short-lived fallback card

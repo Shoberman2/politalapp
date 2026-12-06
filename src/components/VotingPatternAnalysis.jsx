@@ -13,6 +13,7 @@
  */
 
 import { useState, useEffect, useRef } from 'react'
+import { getCurrentCongress } from '../utils/congressUtil'
 import { getMemberDashboardData } from '../services/supabaseVotes'
 import { getDonationsByPoliticianName, getMoneyVotesCorrelation } from '../services/donations'
 import { getIndustryBreakdown } from '../data/industryMap'
@@ -34,12 +35,11 @@ const MIN_VOTES = 50
 const CACHE_PREFIX = 'vpa_'
 const CACHE_INDEX_KEY = 'vpa_index'
 const CACHE_MAX_ENTRIES = 25
-const CONGRESS = 119
 
 /** localStorage cache helpers (with schema versioning + eviction) */
 function cacheGet(bioguideId) {
   try {
-    const raw = localStorage.getItem(`${CACHE_PREFIX}${bioguideId}_${CONGRESS}`)
+    const raw = localStorage.getItem(`${CACHE_PREFIX}${bioguideId}_${getCurrentCongress()}`)
     if (!raw) return null
     const parsed = JSON.parse(raw)
     if (parsed?.schemaVersion !== VPA_SCHEMA_VERSION) return null
@@ -51,7 +51,7 @@ function cacheGet(bioguideId) {
 
 function cacheSet(bioguideId, payload) {
   try {
-    const key = `${CACHE_PREFIX}${bioguideId}_${CONGRESS}`
+    const key = `${CACHE_PREFIX}${bioguideId}_${getCurrentCongress()}`
     const entry = { ...payload, schemaVersion: VPA_SCHEMA_VERSION, cachedAt: Date.now() }
     localStorage.setItem(key, JSON.stringify(entry))
     // Update index + evict oldest.

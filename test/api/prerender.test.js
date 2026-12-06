@@ -159,7 +159,7 @@ describe('api/prerender', () => {
       mk('X000001', 'Old Member', 'house', 'TX', '2', 'Republican', false),
     ]
     const { groupMembers } = await import('../../shared/membersIndex.js')
-    pages.getMembersIndex.mockResolvedValue({ kind: 'members', members, groups: groupMembers(members), total: 4, indexable: true, updatedAt: '2026-11-19T00:00:00Z' })
+    pages.getMembersIndex.mockResolvedValue({ kind: 'members', congress: 119, members, groups: groupMembers(members), total: 4, indexable: true, updatedAt: '2026-11-19T00:00:00Z' })
     const res = makeRes()
     await handler(baseReq({ kind: 'members' }), res)
     expect(res.statusCode).toBe(200)

@@ -1,3 +1,4 @@
+import { getCurrentCongress } from '../utils/congressUtil'
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getMemberDashboardData } from '../services/supabaseVotes'
@@ -213,11 +214,11 @@ function VoteDashboard({ bioguideId }) {
     return null
   }
 
-  const parseBillNumber = (billNumber) => {
+  const parseBillNumber = (billNumber, congress = getCurrentCongress()) => {
     if (!billNumber) return null
     const match = billNumber.match(/^(HR|S|HRES|SRES|HJRES|SJRES|HCONRES|SCONRES)\.?\s*(\d+)$/i)
     if (match) {
-      return { type: match[1].toLowerCase(), number: match[2], congress: 119 }
+      return { type: match[1].toLowerCase(), number: match[2], congress }
     }
     return null
   }
@@ -442,7 +443,7 @@ function VoteDashboard({ bioguideId }) {
 
         <div className="dash-vote-list">
           {fallbackVotes.length > 0 ? fallbackVotes.map((vote, index) => {
-            const parsed = parseBillNumber(vote.billNumber)
+            const parsed = parseBillNumber(vote.billNumber, vote.congress)
 
             return (
               <div key={index} className="dash-vote-card">

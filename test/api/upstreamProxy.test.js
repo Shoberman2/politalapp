@@ -22,6 +22,7 @@ describe('proxyUpstream allow-list and method', () => {
     ['congress', '/member'],
     ['congress', '/member/O000172'],
     ['congress', '/member/O000172/sponsored-legislation'],
+    ['congress', '/member/congress/120'],
     ['congress', '/member/congress/119/CA'],
     ['congress', '/member/congress/119/CA/12'],
     ['congress', '/bill'],

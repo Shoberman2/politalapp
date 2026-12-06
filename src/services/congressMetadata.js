@@ -4,7 +4,7 @@
  *
  * Drives:
  *   - Fidelity-tier banner in chamber pages (full / partial / composition_only)
- *   - Scrubber bounds (CONGRESS_MIN / CONGRESS_MAX)
+ *   - Scrubber bounds (CONGRESS_MIN / getCurrentCongress())
  *   - Senate.gov URL pattern per Congress (P5 vote-backfill source resolution)
  */
 

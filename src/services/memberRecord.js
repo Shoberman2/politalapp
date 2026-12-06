@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { latestMemberStats } from '../../shared/latestMemberStats.js'
 import { shapeMemberRecord, RECORD_VOTE_LIMIT, houseDistrict } from '../../shared/memberRecord.js'
 
 /**
@@ -14,7 +15,7 @@ export async function getMemberRecord(bioguideId) {
   const [memberRes, termsRes, statsRes, votesRes, metaRes] = await Promise.all([
     supabase.from('politicians').select('id, name, chamber, state, district, party, photo_url').eq('id', id).maybeSingle(),
     supabase.from('member_congress_terms').select('congress, chamber, state, district, party, term_start, term_end').eq('bioguide_id', id).order('congress', { ascending: false }),
-    supabase.from('member_stats').select('congress, total_votes, yea_count, nay_count, present_count, not_voting_count').eq('politician_id', id).order('congress', { ascending: false }).limit(1).maybeSingle(),
+    latestMemberStats(supabase, id, 'congress, total_votes, yea_count, nay_count, present_count, not_voting_count'),
     supabase.from('votes')
       .select('roll_call_id, position, voted_at, source_url, bill_id, bills:bill_id ( id, title )', { count: 'exact' })
       .eq('politician_id', id)
@@ -82,7 +83,7 @@ export async function getMemberFaqFacts(bioguideId) {
   const [memberRes, termsRes, statsRes] = await Promise.all([
     supabase.from('politicians').select('name, chamber, party, state, district').eq('id', id).maybeSingle(),
     supabase.from('member_congress_terms').select('congress, district, term_end').eq('bioguide_id', id).order('congress', { ascending: false }),
-    supabase.from('member_stats').select('congress, total_votes, yea_count, nay_count, present_count, not_voting_count').eq('politician_id', id).order('congress', { ascending: false }).limit(1).maybeSingle(),
+    latestMemberStats(supabase, id, 'congress, total_votes, yea_count, nay_count, present_count, not_voting_count'),
   ])
   if (memberRes.error || termsRes.error || statsRes.error || !memberRes.data) return null
   const member = memberRes.data

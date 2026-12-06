@@ -2,8 +2,6 @@ import { describe, it, expect } from 'vitest'
 import {
   BILL_ARCHIVE_START_DATE,
   BILL_CONGRESS_MIN,
-  CONGRESS_MIN,
-  CONGRESS_MAX,
   getCurrentCongress,
   getCurrentCongressForDate,
   parseCongressParam,
@@ -51,10 +49,14 @@ describe('getCurrentCongressForDate', () => {
 })
 
 describe('getCurrentCongress', () => {
-  it('uses today by default and returns a valid Congress in range', () => {
-    const c = getCurrentCongress()
-    expect(c).toBeGreaterThanOrEqual(CONGRESS_MIN)
-    expect(c).toBeLessThanOrEqual(CONGRESS_MAX)
+  it('rolls over on January 3, 2027', () => {
+    const before = new Date('2027-01-02T23:00:00Z')
+    const after = new Date('2027-01-03T12:00:00Z')
+    expect(getCurrentCongress(before)).toBe(119)
+    expect(getCurrentCongress(after)).toBe(120)
+    expect(() => parseCongressParam('120', before)).toThrow(InvalidCongressError)
+    expect(parseCongressParam('120', after)).toBe(120)
+    expect(parseCongressParam('119', after)).toBe(119)
   })
 
   it('accepts an explicit now parameter for testability', () => {
@@ -65,13 +67,13 @@ describe('getCurrentCongress', () => {
 
 describe('parseCongressParam', () => {
   it('accepts integer Congress values in range', () => {
-    expect(parseCongressParam(119)).toBe(119)
+    expect(parseCongressParam(119, new Date('2026-12-06'))).toBe(119)
     expect(parseCongressParam(93)).toBe(93)
     expect(parseCongressParam(107)).toBe(107)
   })
 
   it('accepts numeric strings in range', () => {
-    expect(parseCongressParam('119')).toBe(119)
+    expect(parseCongressParam('119', new Date('2026-12-06'))).toBe(119)
     expect(parseCongressParam('93')).toBe(93)
   })
 
@@ -79,7 +81,6 @@ describe('parseCongressParam', () => {
     expect(() => parseCongressParam(200)).toThrow(InvalidCongressError)
     expect(() => parseCongressParam(0)).toThrow(InvalidCongressError)
     expect(() => parseCongressParam(92)).toThrow(InvalidCongressError)
-    expect(() => parseCongressParam(120)).toThrow(InvalidCongressError)
   })
 
   it('throws InvalidCongressError on null / undefined / empty string', () => {

@@ -2,12 +2,12 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import SEO from './SEO'
 import { searchBills, getTrendingBills } from '../services/congress'
-import { searchBillsInDb } from '../services/billsDb'
+import { getLatestBillCongress, searchBillsInDb } from '../services/billsDb'
 import { getBillDisplayTitle, formatBillId } from '../utils/billTitle'
 import {
   BILL_ARCHIVE_START_DATE,
   BILL_CONGRESS_MIN,
-  CONGRESS_MAX,
+  getCurrentCongress,
   formatCongressLabel,
 } from '../utils/congressUtil'
 import SponsorFilterPill from './SponsorFilterPill'
@@ -21,12 +21,6 @@ const SHOW_SPONSOR_FILTER = import.meta.env.VITE_BILLS_SHOW_SPONSOR_FILTER === '
 // After the live Congress.gov list fails, how long to read the database copy
 // before trying the live list again.
 const LIVE_RETRY_COOLDOWN_MS = 60_000
-const DEFAULT_CONGRESS_FILTER = String(CONGRESS_MAX)
-const BILL_CONGRESS_OPTIONS = Array.from(
-  { length: CONGRESS_MAX - BILL_CONGRESS_MIN + 1 },
-  (_, i) => CONGRESS_MAX - i
-)
-
 function formatCongressFilterLabel(value) {
   if (value === 'all') return 'All Congresses Since 2001'
   return formatCongressLabel(Number(value))
@@ -89,7 +83,14 @@ function BillsPage() {
   const [searching, setSearching] = useState(false)
   const [error, setError] = useState(null)
   const [searchTerm, setSearchTerm] = useState('')
-  const [congressFilter, setCongressFilter] = useState(DEFAULT_CONGRESS_FILTER)
+  const [defaultCongress, setDefaultCongress] = useState(null)
+  const [chosenCongress, setCongressFilter] = useState(null)
+  const congressFilter = chosenCongress ?? defaultCongress
+  const maxCongress = getCurrentCongress()
+  const congressOptions = Array.from(
+    { length: maxCongress - BILL_CONGRESS_MIN + 1 },
+    (_, i) => maxCongress - i
+  )
   const [billTypeFilter, setBillTypeFilter] = useState('all')
   const [sponsorFilter, setSponsorFilter] = useState(null)
   const [cosponsorFilter, setCosponsorFilter] = useState(null)
@@ -113,10 +114,18 @@ function BillsPage() {
     searchTerm.trim().length >= 2 ||
     sponsorFilter != null ||
     cosponsorFilter != null
-  const selectedCongress = congressFilter !== 'all' ? parseInt(congressFilter, 10) : null
+  const selectedCongress = congressFilter && congressFilter !== 'all' ? Number(congressFilter) : null
   const usesArchiveBrowse =
     !isSearching &&
-    (congressFilter === 'all' || (selectedCongress != null && selectedCongress < CONGRESS_MAX))
+    (congressFilter === 'all' || (selectedCongress != null && selectedCongress < maxCongress))
+
+  useEffect(() => {
+    let cancelled = false
+    getLatestBillCongress().then((congress) => {
+      if (!cancelled) setDefaultCongress(String(congress))
+    })
+    return () => { cancelled = true }
+  }, [])
 
   useEffect(() => {
     getTrendingBills().then(setTrendingBills).catch(() => {})
@@ -125,12 +134,12 @@ function BillsPage() {
   const LIMIT = 20
 
   useEffect(() => {
-    if (isSearching) return
+    if (!congressFilter || isSearching) return
     fetchBills(true)
   }, [congressFilter, billTypeFilter, isSearching])
 
   useEffect(() => {
-    if (!isSearching) return
+    if (!congressFilter || !isSearching) return
     const term = searchTerm.trim()
 
     setSearching(true)
@@ -190,16 +199,17 @@ function BillsPage() {
             limit: LIMIT,
             offset: currentOffset,
           })).bills || []
-          setLiveListFailed(false)
         } catch (liveErr) {
           // Congress.gov is slow or down (the proxy answers 504 after its
           // upstream timeout). The ETL keeps the current Congress in the
           // database too, so show that copy instead of an error.
           console.warn('[BillsPage] Congress.gov bill list failed; using the database copy:', liveErr.response?.status || liveErr.message)
           liveFailedAt.current = Date.now()
-          newBills = await browseDb()
-          setLiveListFailed(true)
         }
+        // A successful but empty list can briefly lag the ETL copy.
+        const useDb = !newBills || (reset && newBills.length === 0)
+        if (useDb) newBills = await browseDb()
+        setLiveListFailed(useDb)
       }
 
       if (reset) {
@@ -272,7 +282,7 @@ function BillsPage() {
 
   const resetAll = () => {
     setSearchTerm('')
-    setCongressFilter(DEFAULT_CONGRESS_FILTER)
+    setCongressFilter(null)
     setBillTypeFilter('all')
     setSponsorFilter(null)
     setCosponsorFilter(null)
@@ -352,7 +362,7 @@ function BillsPage() {
             />
           </label>
           <select className="field filter-select" aria-label="Congress" value={congressFilter} onChange={(e) => setCongressFilter(e.target.value)}>
-            {BILL_CONGRESS_OPTIONS.map((congress) => (
+            {congressOptions.map((congress) => (
               <option key={congress} value={String(congress)}>{formatCongressLabel(congress)}</option>
             ))}
             <option value="all">All Congresses Since 2001</option>

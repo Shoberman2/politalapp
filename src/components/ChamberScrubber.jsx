@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
-import { CONGRESS_MIN, CONGRESS_MAX } from '../utils/congressUtil'
+import { CONGRESS_MIN, getCurrentCongress } from '../utils/congressUtil'
 
 /**
- * ChamberScrubber: horizontal slider over Congresses 93rd-119th.
+ * ChamberScrubber: horizontal slider over Congresses the archive through the current Congress.
  *
  * Per /plan-design-review D4 (inline editorial hint that auto-dismisses)
  * and Pass 6 (responsive + accessibility).
@@ -23,6 +23,7 @@ function ChamberScrubber({
   metadataByCongress,
   isMobile = false,
 }) {
+  const maxCongress = getCurrentCongress()
   const trackRef = useRef(null)
   const [dragging, setDragging] = useState(false)
   const [showHint, setShowHint] = useState(false)
@@ -54,13 +55,13 @@ function ChamberScrubber({
 
   const handleCongressChange = useCallback(
     (next) => {
-      const clamped = Math.max(CONGRESS_MIN, Math.min(CONGRESS_MAX, next))
+      const clamped = Math.max(CONGRESS_MIN, Math.min(maxCongress, next))
       if (clamped !== congress) {
         onCongressChange?.(clamped)
         dismissHint()
       }
     },
-    [congress, onCongressChange, dismissHint]
+    [congress, maxCongress, onCongressChange, dismissHint]
   )
 
   const computeCongressFromClientX = useCallback((clientX) => {
@@ -68,8 +69,8 @@ function ChamberScrubber({
     if (!track) return congress
     const rect = track.getBoundingClientRect()
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
-    return Math.round(CONGRESS_MIN + ratio * (CONGRESS_MAX - CONGRESS_MIN))
-  }, [congress])
+    return Math.round(CONGRESS_MIN + ratio * (maxCongress - CONGRESS_MIN))
+  }, [congress, maxCongress])
 
   const handlePointerDown = (e) => {
     setDragging(true)
@@ -111,25 +112,25 @@ function ChamberScrubber({
         break
       case 'End':
         e.preventDefault()
-        handleCongressChange(CONGRESS_MAX)
+        handleCongressChange(maxCongress)
         break
       default:
         break
     }
   }
 
-  const range = CONGRESS_MAX - CONGRESS_MIN
+  const range = maxCongress - CONGRESS_MIN
   const markerLeftPct = ((congress - CONGRESS_MIN) / range) * 100
 
   // Render year-tick labels every 4 Congresses.
   const ticks = []
-  for (let c = CONGRESS_MIN; c <= CONGRESS_MAX; c += 4) {
+  for (let c = CONGRESS_MIN; c <= maxCongress; c += 4) {
     ticks.push(c)
   }
-  if (ticks[ticks.length - 1] !== CONGRESS_MAX) {
+  if (ticks[ticks.length - 1] !== maxCongress) {
     // On a phone the last regular tick would collide with the end label.
-    if (isMobile && CONGRESS_MAX - ticks[ticks.length - 1] < 4) ticks.pop()
-    ticks.push(CONGRESS_MAX)
+    if (isMobile && maxCongress - ticks[ticks.length - 1] < 4) ticks.pop()
+    ticks.push(maxCongress)
   }
 
   return (
@@ -148,7 +149,7 @@ function ChamberScrubber({
           <button
             type="button"
             className="btn-toggle"
-            disabled={congress >= CONGRESS_MAX}
+            disabled={congress >= maxCongress}
             onClick={() => handleCongressChange(congress + 1)}
           >
             Later
@@ -161,7 +162,7 @@ function ChamberScrubber({
         role="slider"
         tabIndex={0}
         aria-valuemin={CONGRESS_MIN}
-        aria-valuemax={CONGRESS_MAX}
+        aria-valuemax={maxCongress}
         aria-valuenow={congress}
         aria-valuetext={`${congress}th Congress`}
         aria-label="Congress year scrubber"

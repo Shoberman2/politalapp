@@ -21,6 +21,7 @@
  *   ETL_DRY_RUN              - Optional: Set to 'true' for dry run mode
  */
 
+import { getCurrentCongress } from '../shared/congressCalendar.js';
 import type { ETLRunResult, ETLConfig } from './types.js';
 import type { LoadResult } from './types.js';
 import { resolve } from 'node:path';
@@ -188,7 +189,7 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
     // EXTRACT PHASE
     // ===========================================
     logger.info('=== EXTRACT PHASE ===');
-    const extractedData = await extractRecentVotes(config);
+    const extractedData = await extractRecentVotes(config, startTime);
     result.extractedVotes = extractedData.length;
 
     if (extractedData.length === 0) {
@@ -212,7 +213,7 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
     // here must not break the vote pipeline, so it's fully isolated.
     logger.info('=== INTRODUCED BILLS PHASE ===');
     try {
-      const intro = await extractIntroducedBills(config);
+      const intro = await extractIntroducedBills(config, { congress: getCurrentCongress(startTime) });
       for (const bill of intro.bills) {
         const existing = transformedData.bills.get(bill.id);
         if (existing) {
@@ -312,7 +313,16 @@ async function runETLPipeline(options: CLIOptions): Promise<ETLRunResult> {
     logger.info('=== COMPUTE STATS PHASE ===');
     let statsResult: ComputeStatsResult | null = null;
     try {
-      statsResult = await computeMemberStats(config);
+      // Refresh older Congresses only when this run also ingested their
+      // roll calls, for example during the rollover lookback.
+      const current = getCurrentCongress(startTime);
+      const congresses = new Set([current, ...extractedData.map(({ vote }) => vote.congress)]);
+      statsResult = { membersProcessed: 0, errors: [] };
+      for (const congress of congresses) {
+        const stats = await computeMemberStats(config, congress);
+        statsResult.membersProcessed += stats.membersProcessed;
+        statsResult.errors.push(...stats.errors);
+      }
       logger.info('Stats computation complete', statsResult);
       if (statsResult.errors.length > 0) {
         result.errors.push(...statsResult.errors.slice(0, 5));
