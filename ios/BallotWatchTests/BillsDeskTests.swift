@@ -89,6 +89,33 @@ final class BillsDeskModelTests: XCTestCase {
         XCTAssertEqual(model.items.map(\.id), ["119-hr-5"])
     }
 
+    /// Leaving the tab while the sponsor bylines load is a cancel too: the
+    /// list is not kept without bylines, and the tab loads again on return.
+    func testCancelDuringSponsorReadLoadsAgainOnReturn() async throws {
+        let calls = Calls()
+        let bill = try liveBill(5)
+        let model = BillsDeskModel(sources: .init(
+            liveList: { _, _, _, _ in calls.live += 1; return [bill] },
+            sponsors: { _ in try Task.checkCancellation(); return [] },
+            archive: { _, _, _, _ in calls.archive += 1; return [] }
+        ))
+
+        let tab = Task { await model.loadIfNeeded() }
+        tab.cancel()
+        await tab.value
+
+        XCTAssertTrue(model.items.isEmpty)
+        XCTAssertTrue(model.isLoading)
+        XCTAssertNil(model.error)
+        XCTAssertEqual(calls.archive, 0)
+
+        await model.loadIfNeeded()
+
+        XCTAssertEqual(calls.live, 2)
+        XCTAssertEqual(model.items.map(\.id), ["119-hr-5"])
+        XCTAssertFalse(model.isLoading)
+    }
+
     /// Pull to refresh swaps the list for the spinner, and SwiftUI cancels a
     /// `.refreshable` action whose view goes away. The reload still finishes.
     func testRefreshFinishesWhenItsTaskIsCancelled() async throws {

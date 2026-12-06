@@ -507,9 +507,10 @@ final class BillsDeskModel: ObservableObject {
         guard !started else { return }
         started = true
         await fetchBills(reset: true)
-        // Switching tabs cancels the tab's `.task`. With nothing loaded yet,
-        // load again when the tab next appears.
-        if Task.isCancelled && items.isEmpty && error == nil { started = false }
+        // Switching tabs cancels the tab's `.task`. A cancelled first load
+        // leaves its spinner up (see fetchBills); load again when the tab
+        // next appears.
+        if Task.isCancelled && isLoading { started = false }
     }
 
     func refresh() async {
