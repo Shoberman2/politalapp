@@ -60,4 +60,29 @@ final class MembersTests: SmokeTestCase {
         roll.tap()
         XCTAssertTrue(app.staticTexts["How each member voted"].waitForExistence(timeout: 20))
     }
+
+    func testDelegateProfileShowsOnlyAvailableFiguresAndSections() {
+        tapTab("Members")
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 25))
+        search.tap()
+        search.typeText("Radewagen")
+        let member = app.buttons.containing(NSPredicate(format: "label CONTAINS[c] 'Radewagen'")).firstMatch
+        XCTAssertTrue(member.waitForExistence(timeout: 20))
+        member.tap()
+        XCTAssertTrue(app.buttons.matching(identifier: "profileVote").firstMatch.waitForExistence(timeout: 60))
+
+        func figure(_ label: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
+        }
+        XCTAssertTrue(figure("votes with their party").exists)
+        XCTAssertTrue(figure("votes this Congress").exists)
+        XCTAssertFalse(figure("of votes attended").exists)
+        XCTAssertTrue(app.staticTexts["Close Votes With Their Party"].exists)
+        XCTAssertFalse(app.staticTexts["Close Votes Against Their Party"].exists)
+        XCTAssertFalse(app.staticTexts["Current term"].exists)
+        let money = app.staticTexts["Money"]
+        let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: money)
+        XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 60), .completed)
+    }
 }

@@ -46,10 +46,9 @@ struct PoliticianDetailScreen: View {
                         Button("How the estimate works") { selected = .ideology }.buttonStyle(SecondaryButtonStyle())
                     }
                 }
-                money
+                if !model.financeRecordMissing { money }
                 VStack(alignment: .leading, spacing: 6) {
                     if let service = model.serviceLine { Text(service).plainType(.heading) }
-                    if model.isCurrent { Text("Current term").plainType(.meta).foregroundStyle(theme.ink2) }
                     if let url = model.profile?.officialWebsiteUrl.flatMap(URL.init(string:)) {
                         Link("Official website", destination: url).buttonStyle(SecondaryButtonStyle())
                     }
@@ -190,11 +189,12 @@ struct PoliticianDetailScreen: View {
                 .contentShape(Rectangle()).accessibilityElement(children: .combine)
         }.buttonStyle(.plain).accessibilityIdentifier("profileVote")
     }
-    private func pattern(_ title: String, _ items: [ProfileVote]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            heading(title)
-            if items.isEmpty { Text("No qualifying votes.").plainType(.secondary) }
-            ForEach(items) { row($0) }
+    @ViewBuilder private func pattern(_ title: String, _ items: [ProfileVote]) -> some View {
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                heading(title)
+                ForEach(items) { row($0) }
+            }
         }
     }
     private var money: some View {
@@ -222,6 +222,7 @@ final class PoliticianDetailModel: ObservableObject {
     @Published private(set) var votes: [ProfileVote] = []
     @Published private(set) var ideology: VoteviewIdeology.Estimate?
     @Published private(set) var finance: FECService.CampaignFinance?
+    @Published private(set) var financeRecordMissing = false
     @Published private(set) var financeMessage: String?
     @Published private(set) var loading = true
     @Published private(set) var voteError: String?
@@ -248,13 +249,10 @@ final class PoliticianDetailModel: ObservableObject {
         let n = Set(terms.compactMap(\.congress)).count
         return n > 0 ? "\(n) recorded \(n == 1 ? "term" : "terms")" : nil
     }
-    var isCurrent: Bool {
-        let open = terms.isEmpty ? (profile?.terms.filter { $0.endYear == nil }.compactMap(\.congress) ?? [])
-                                 : terms.filter { $0.termEnd == nil }.compactMap(\.congress)
-        return MembersCongress.servingCongress(openTerms: open) != nil
-    }
     var count: Int? { stats?.totalVotes ?? (loading || voteError != nil ? nil : votes.count) }
     var attendance: Int? {
+        // The vote feed includes no eligibility flag for territorial or DC seats.
+        guard !MembersSeats.isDelegate(politician) else { return nil }
         if let rate = stats?.participationPct { return Int(rate.rounded()) }
         guard !votes.isEmpty else { return nil }
         return percent(votes.filter { $0.vote.position != .notVoting }.count, of: votes.count)
@@ -310,8 +308,7 @@ final class PoliticianDetailModel: ObservableObject {
 
     private func loadFinance() async {
         do { finance = try await FECService.campaignFinance(name: politician.name, state: politician.state, chamber: politician.chamber) }
-        catch FECService.ServiceError.candidateNotFound { financeMessage = "No matching FEC campaign record." }
-        catch FECService.ServiceError.totalsNotFound { financeMessage = "No campaign totals on file with the FEC." }
+        catch FECService.ServiceError.candidateNotFound, FECService.ServiceError.totalsNotFound { financeRecordMissing = true }
         catch { financeMessage = "Campaign finance could not be loaded." }
     }
     func loadVotes() async {
