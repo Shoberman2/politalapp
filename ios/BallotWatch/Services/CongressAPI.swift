@@ -70,7 +70,21 @@ enum CongressAPI {
     /// Members currently serving a given state, optionally narrowed to one
     /// district. `currentMember=true` keeps former members out.
     static func members(state: String, district: Int? = nil) async throws -> [MemberSummary] {
-        var path = "member/congress/\(currentCongress)/\(state)"
+        try await latestListed(congress: currentCongress) {
+            try await members(state: state, district: district, congress: $0)
+        }
+    }
+
+    /// The Congress's list, or the previous Congress's while the new one has
+    /// none: Congress.gov can take a day or more after January 3 to list a
+    /// new Congress's members, and My Reps must not come up empty meanwhile.
+    static func latestListed<T>(congress: Int, _ list: (Int) async throws -> [T]) async throws -> [T] {
+        let found = try await list(congress)
+        return found.isEmpty ? try await list(congress - 1) : found
+    }
+
+    private static func members(state: String, district: Int?, congress: Int) async throws -> [MemberSummary] {
+        var path = "member/congress/\(congress)/\(state)"
         if let district { path += "/\(district)" }
         var components = URLComponents(
             url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false
