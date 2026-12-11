@@ -77,10 +77,10 @@ describe('prerender kind=home', () => {
     const html = res.body
     const text = rootText(html)
 
-    expect(html).toMatch(/<div id="root">[\s\S]*<h1 class="hero-title">How Your Rep Voted<\/h1>/)
+    expect(html).toMatch(/<div id="root">[\s\S]*<h1 class="hero-title">How Did Your Rep Vote\?<\/h1>/)
     expect(html.match(/<h1[\s>]/g)).toHaveLength(1)
-    expect(text).toContain(BRAND.mission)
-    expect(text).toContain('free, open-source, nonpartisan record of the U.S. Congress')
+    expect(text).toContain('Enter your ZIP code to get started.')
+    expect(html).toContain('/auth?mode=signup&amp;next=%2Fmy-representative')
     // Headline is the newest roll call with a sane tally, not the corrupt one.
     expect(html).toMatch(/home-latest[\s\S]*href="\/vote\/119\/house\/2\/295">On Passage<\/a> on <a href="\/bill\/119\/hr\/1">H\.R\. 1<\/a>/)
     expect(text).toContain('215 yea, 205 nay · Passed')
@@ -185,7 +185,7 @@ describe('prerender kind=home', () => {
     expect(res.getHeader('x-ballotwatch-prerender')).toBe('index:no-votes')
     expect(res.body).not.toContain('home-latest')
     expect(res.body).not.toContain('Recent roll calls')
-    expect(res.body).toContain('How Your Rep Voted')
+    expect(res.body).toContain('How Did Your Rep Vote?')
     expect(rootText(res.body)).toContain(LANDING_FAQ[0].q)
   })
 
@@ -211,7 +211,7 @@ describe('prerender kind=home', () => {
     expect(res.getHeader('cache-control')).toBe('public, s-maxage=3600, stale-while-revalidate=86400')
     expect(res.body).toContain('<title>How It Works | BallotWatch</title>')
     expect(res.body).toContain('<link rel="canonical" href="https://www.ballotwatch.io/how-it-works" />')
-    expect(res.body).toMatch(/<div id="root">[\s\S]*<h1>Read The Record\. Reach The People In It\.<\/h1>/)
+    expect(res.body).toMatch(/<div id="root">[\s\S]*<h1>How BallotWatch Works<\/h1>/)
     expect(ldBlocks(res.body).map((b) => b['@type'])).toEqual(['WebPage'])
 
     const md = makeRes()

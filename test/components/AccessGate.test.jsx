@@ -28,6 +28,12 @@ function renderAt(path) {
   )
 }
 
+it('opens signup before lookup and preserves the study invitation', () => {
+  const next = '/find-my-representative?joinPilot=2027-01-11'
+  renderAt(next)
+  expect(screen.getByTestId('where').textContent).toBe('/auth?mode=signup&next=' + encodeURIComponent(next))
+})
+
 afterEach(() => { cleanup(); state.user = null; state.loading = false })
 
 const GATED = ['/my-representative', '/bills', '/map', '/shutdown-tracker', '/compare', '/ai-congress',

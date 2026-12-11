@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { BRAND } from '../config/brand'
 import { safeNextPath } from '../utils/safeNextPath'
-import { DEFAULT_SIGNED_IN_PATH, GUEST_LOOKUP_PATH } from '../config/access'
+import { DEFAULT_SIGNED_IN_PATH } from '../config/access'
 import { IS_PUBLIC_RECORD_PREVIEW } from '../config/features'
 import SEO from './SEO'
 import '../styles/Auth.css'
@@ -58,7 +58,7 @@ export function friendlyAuthError(error) {
 
 const COPY = {
   signin: { title: 'Welcome Back', line: 'Sign in to see your representatives.', submit: 'Sign in' },
-  signup: { title: 'Create Your Account', line: 'Free. Your representatives and every bill in plain English.', submit: 'Create account' },
+  signup: { title: 'Create Your Account', line: 'See your representatives and their voting records for free.', submit: 'Create account' },
   forgot: { title: 'Reset Your Password', line: 'Enter your email and we will send a link to set a new one.', submit: 'Send reset link' },
 }
 
@@ -161,7 +161,7 @@ function Auth() {
           <h1 className="auth-title">Sign In</h1>
           <p className="auth-tagline">This preview is limited to public records.</p>
         </div>
-        <Link className="btn-primary" to={GUEST_LOOKUP_PATH}>Find my reps</Link>
+        <Link className="btn-primary" to="/">Back to BallotWatch</Link>
       </div>
     </div>
   )

@@ -72,6 +72,18 @@ describe('GovernmentPage', () => {
     expect(container.querySelector('dialog')).toBeNull()
   })
 
+  it('finds a department by agency and recovers from an empty search', () => {
+    const { container } = renderPage()
+    const search = container.querySelector('.gov-search')
+    fireEvent.change(search, { target: { value: 'Internal Revenue Service' } })
+    expect(container.querySelectorAll('.gov-dept')).toHaveLength(1)
+    expect(container.querySelector('.gov-dept').textContent).toContain('Treasury')
+    fireEvent.change(search, { target: { value: 'zzzzz' } })
+    expect(container.querySelector('[role="status"]')).toBeTruthy()
+    fireEvent.change(search, { target: { value: '' } })
+    expect(container.querySelectorAll('.gov-dept')).toHaveLength(15)
+  })
+
   it('opens a sheet that explains the department, then closes it', () => {
     const { container } = renderPage()
     const treasury = DEPARTMENTS.find((d) => d.id === 'treasury')

@@ -2,7 +2,7 @@ import { US_STATES } from '../services/district'
 
 export default function RepresentativeAddressForm({
   formData, jurisdictions = US_STATES, isLoading, loadingLabel = 'Finding',
-  canSubmit = formData.street.trim() && formData.state, error, onChange, onSubmit, onReset,
+  lockFields = false, canSubmit = formData.street.trim() && formData.state, error, onChange, onSubmit, onReset,
 }) {
   return (
     <div className="address-card">
@@ -10,6 +10,7 @@ export default function RepresentativeAddressForm({
         <div className="form-group full-width">
           <label htmlFor="street">Street address</label>
           <input
+            disabled={lockFields}
             id="street"
             name="street"
             type="text"
@@ -25,6 +26,7 @@ export default function RepresentativeAddressForm({
           <div className="form-group">
             <label htmlFor="city">City</label>
             <input
+              disabled={lockFields}
               id="city"
               name="city"
               type="text"
@@ -39,6 +41,7 @@ export default function RepresentativeAddressForm({
           <div className="form-group small">
             <label htmlFor="state">State</label>
             <select
+              disabled={lockFields}
               id="state"
               name="state"
               value={formData.state}
@@ -56,6 +59,7 @@ export default function RepresentativeAddressForm({
           <div className="form-group small">
             <label htmlFor="zip">ZIP code</label>
             <input
+              disabled={lockFields}
               id="zip"
               name="zip"
               type="text"

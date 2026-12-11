@@ -63,7 +63,7 @@ describe('Landing: write feature', () => {
     const { container } = renderLanding()
     await waitFor(() => expect(container.querySelector('.feature-write .mk-skel')).toBeNull())
     for (const id of ['mcp', 'offices', 'agents']) expect(container.querySelector(`.feature-${id}`), id).toBeNull()
-    expect(container.textContent).toMatch(/Then Write To The Person Who Cast It/)
+    expect(container.textContent).toMatch(/Write to Your Rep/)
     expect(container.textContent).not.toMatch(/Ask Your AI Assistant|For Congressional Offices/)
     expect(container.querySelector('a[href="/offices"]')).toBeNull()
     expect(container.querySelector('a[href="/all"]')).toBeNull()
@@ -85,7 +85,7 @@ describe('Landing: write feature', () => {
     const { container } = renderLanding()
     await waitFor(() => expect(container.querySelector('.feature-write .mk-unavailable')).not.toBeNull())
     expect(container.querySelector('.feature-write .mk-unavailable').textContent).toBe('No recorded vote available right now.')
-    for (const id of ['write', 'votes', 'find']) {
+    for (const id of ['write', 'votes']) {
       expect(container.querySelectorAll(`.feature-${id} .mk-skel`), id).toHaveLength(0)
     }
   })

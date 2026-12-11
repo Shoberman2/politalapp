@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, fireEvent, render } from '@testing-library/react'
 import { HelmetProvider } from 'react-helmet-async'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
@@ -83,7 +83,7 @@ describe('site-wide footer', () => {
 
 describe('information pages', () => {
   const pages = [
-    ['/how-it-works', HowItWorksPage, /Read The Record/],
+    ['/how-it-works', HowItWorksPage, /How BallotWatch Works/],
     ['/data-sources', DataSourcesPage, /How We Get Our Data/],
     ['/methodology', MethodologyPage, /How Each Number Is Made/],
     ['/methodology/corrections', MethodologyPage, /Corrections/],
@@ -130,16 +130,18 @@ describe('information pages', () => {
     }
   })
 
-  it('how it works shows the three-step loop, with no offices step (2026-11-17)', () => {
+  it('lets readers move from the bill summary to its effects and outcome', () => {
     const { container } = renderAt('/how-it-works', <HowItWorksPage />)
-    const steps = container.querySelectorAll('.ip-steps > li')
-    expect(steps).toHaveLength(3)
-    expect(container.textContent).not.toMatch(/Where we’re headed|Offices answer/)
-    expect(container.querySelector('a[href="/offices"]')).toBeNull()
-    for (const step of steps) expect(step.querySelector('a.btn-text')).not.toBeNull()
-    // A plain flow: no arrow class and no numbering.
-    expect(container.querySelector('.btn-go')).toBeNull()
+    const buttons = container.querySelectorAll('.bill-switch button')
+    expect(buttons).toHaveLength(3)
+    for (const button of buttons) {
+      fireEvent.click(button)
+      expect(button.getAttribute('aria-pressed')).toBe('true')
+      expect(container.querySelectorAll('.bill-track [aria-hidden="false"]')).toHaveLength(1)
+    }
+    expect(container.querySelector('.bill-track [aria-hidden="false"]').textContent).toContain('Signed Into Law')
     expect(container.querySelector('a[href="/data-sources"]')).not.toBeNull()
+    expect(container.querySelector('a[href="/offices"]')).toBeNull()
   })
 
   it('data sources lists every source with a cadence and an external link', () => {

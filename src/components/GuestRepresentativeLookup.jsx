@@ -3,15 +3,14 @@ import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { DEFAULT_SIGNED_IN_PATH, GUEST_LOOKUP_PATH } from '../config/access'
 import { REPRESENTATIVES_SIGNUP_HREF } from '../config/cta'
-import { getCongressionalDistrict, US_STATES } from '../services/district'
+import { getCongressionalDistrict, getDistrictFromAddress, US_STATES } from '../services/district'
 import { findMembersForDistrict } from '../services/myMembers'
 import { saveUserAddress } from '../services/userService'
-import {
-  hasLookupPilot, joinLookupPilot, leaveLookupPilot, lookupPilotInvite,
-  recordPilotMatch, recordPilotRecordClick, recordPilotStart,
-} from '../services/lookupPilot'
+import { recordPilotMatch, recordPilotRecordClick, recordPilotStart } from '../services/lookupPilot'
 import { DELEGATE_JURISDICTIONS, isAtLargeState, isDelegateJurisdiction } from '../../shared/atLargeStates.js'
 import { displayName } from '../utils/tellYourRepDraft'
+import { pendingZip, forgetZip } from '../services/lookupZip'
+import LookupStudy from './LookupStudy'
 import RecordLink from './RecordLink'
 import RepresentativeAddressForm from './RepresentativeAddressForm'
 import SEO from './SEO'
@@ -24,14 +23,13 @@ export default function GuestRepresentativeLookup() {
   const { hash, key, search, state } = useLocation()
   const { user } = useAuth()
   const prefill = state?.zipLookup
+  const [zip] = useState(() => new URLSearchParams(search).get('resume') === 'zip' ? pendingZip() : '')
   const [form, setForm] = useState({
-    street: '', city: prefill?.city || '', state: prefill?.state || '', zip: prefill?.zip || '',
+    street: '', city: prefill?.city || '', state: prefill?.state || '', zip: prefill?.zip || zip,
   })
-  const [pending, setPending] = useState(false)
+  const [pending, setPending] = useState(Boolean(zip))
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
-  const [pilot, setPilot] = useState(hasLookupPilot)
-  const [pilotError, setPilotError] = useState(false)
   const submitting = useRef(false)
   const resultsHeading = useRef(null)
   const prompted = new URLSearchParams(search).get('from') === 'pilot-update'
@@ -39,16 +37,53 @@ export default function GuestRepresentativeLookup() {
   const canSubmit = validAddress || isAtLargeState(form.state) || isDelegateJurisdiction(form.state)
 
   useEffect(() => {
-    if (result) resultsHeading.current?.focus()
+    if (result && (!result.zipOnly || result.district)) resultsHeading.current?.focus()
   }, [result])
 
   useEffect(() => {
     if (hash === '#street') document.getElementById('street')?.focus()
   }, [hash, key])
 
+  function showMatch(match, prompted) {
+    setResult(match)
+    const house = match.members.some(member => member.chamber === 'house')
+    const type = match.delegate ? 'delegate' : 'house'
+    if (match.members.length) recordPilotMatch(house ? type : 'senate', prompted)
+  }
+
+  useEffect(() => {
+    if (!zip) return
+    let cancelled = false
+    async function resumeLookup() {
+      try {
+        const info = await getDistrictFromAddress(zip)
+        if (cancelled) return
+        if (!info?.state) {
+          setError('Check your ZIP code or enter your street address.')
+          return
+        }
+        const { state, city = '' } = info
+        setForm({ street: '', city, state, zip })
+        const delegate = isDelegateJurisdiction(state)
+        const district = delegate || isAtLargeState(state) ? '0' : null
+        const members = (await findMembersForDistrict(state, district)).filter(member => member.bioguideId)
+        if (!cancelled) showMatch({ state, district, delegate, members, zipOnly: true }, prompted)
+      } catch {
+        if (!cancelled) setError('We could not load your representatives. Please try again.')
+      } finally {
+        if (!cancelled) {
+          forgetZip()
+          setPending(false)
+        }
+      }
+    }
+    resumeLookup()
+    return () => { cancelled = true }
+  }, [zip, prompted])
+
   async function handleSubmit(event) {
     event.preventDefault()
-    if (!canSubmit || submitting.current) return
+    if (pending || !canSubmit || submitting.current) return
     submitting.current = true
     setPending(true)
     setError('')
@@ -63,25 +98,12 @@ export default function GuestRepresentativeLookup() {
       const statewide = delegate || isAtLargeState(state)
       const district = statewide ? '0' : match?.district ?? null
       const members = (await findMembersForDistrict(state, district)).filter(member => member.bioguideId)
-      setResult({ state, district, delegate, members, address: address.street && match ? address : null })
-      const house = members.some(member => member.chamber === 'house')
-      if (members.length) recordPilotMatch(house ? (delegate ? 'delegate' : 'house') : 'senate', prompted)
+      showMatch({ state, district, delegate, members, address: address.street && match ? address : null }, prompted)
     } catch {
       setError('We could not load your representatives. Please try again.')
     } finally {
       submitting.current = false
       setPending(false)
-    }
-  }
-
-  function handlePilotClick() {
-    if (pilot) {
-      leaveLookupPilot()
-      setPilot(false)
-    } else {
-      const joined = joinLookupPilot(search)
-      setPilot(joined)
-      setPilotError(!joined)
     }
   }
 
@@ -95,30 +117,20 @@ export default function GuestRepresentativeLookup() {
 
   return (
     <div className="my-politician guest-lookup">
-      <SEO title="Find My Representative" path={GUEST_LOOKUP_PATH}
+      <SEO noindex title="Find My Representative" path={GUEST_LOOKUP_PATH}
         description="Find your House member and senators and read their votes." />
       <div className="page-header">
         <h1>Find Your Representatives</h1>
-        <p>Look up your members of Congress and read their voting records.</p>
       </div>
 
-      {(pilot || lookupPilotInvite(search)) && (
-        <div className="lookup-pilot">
-          <p>{pilot
-            ? 'You’re in the lookup study. Use this browser when you come back.'
-            : 'Join a three-week study to help us see whether people come back to look up their representatives. The study counts lookups from this browser and keeps your address out of analytics.'}</p>
-          <button type="button" className="btn-text" onClick={handlePilotClick}>
-            {pilot ? 'Leave the study' : 'Join the lookup study'}
-          </button>
-          {pilotError && <p role="alert">This browser could not save your enrollment. You can still look up your representatives.</p>}
-        </div>
-      )}
+      <LookupStudy />
 
-      <p className="lookup-address-note">Enter a street address with a city and state or a state and ZIP. We use the U.S. Census Geocoder to find your district.</p>
+      {!result?.district && <p className="lookup-address-note">Enter your street address for an exact House district match.</p>}
       <RepresentativeAddressForm
         formData={form}
         jurisdictions={jurisdictions}
         isLoading={pending}
+        lockFields={pending}
         canSubmit={canSubmit}
         loadingLabel="Find my reps"
         error={error && <span role="alert">{error}</span>}
@@ -132,11 +144,11 @@ export default function GuestRepresentativeLookup() {
       {pending && <p role="status">Finding your representatives…</p>}
       {result && (
         <section className="representatives-results" aria-labelledby="guest-lookup-results">
-          <h2 id="guest-lookup-results" tabIndex={-1} ref={resultsHeading}>Your Representatives</h2>
+          <h2 id="guest-lookup-results" tabIndex={-1} ref={resultsHeading}>{result.zipOnly && !result.district ? 'Your Senators' : 'Your Representatives'}</h2>
           {result.district != null && !result.delegate && (
             <p className="results-subtitle">{result.state} · {result.district === '0' ? 'At-large district' : `District ${result.district}`}</p>
           )}
-          {result.district == null && <p>We couldn’t match this address to a House district. Check the address or use the <a href={HOUSE_DIRECTORY}>official House lookup</a>.</p>}
+          {!result.zipOnly && result.district == null && <p>We couldn’t match this address to a House district. Check the address or use the <a href={HOUSE_DIRECTORY}>official House lookup</a>.</p>}
           {result.district != null && !result.members.some(member => member.chamber === 'house') && (
             <p>We couldn’t find a current House member for this district. Check the <a href={HOUSE_DIRECTORY}>official House lookup</a>.</p>
           )}

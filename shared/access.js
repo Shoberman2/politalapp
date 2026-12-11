@@ -16,9 +16,7 @@
 // developer pages, methodology, data sources, legal and contact pages, the
 // blog, the historical chamber and /auth. Member profiles, bill pages and roll
 // calls stay public because the MCP server, llms.txt, record cards and search
-// results link to them. The members list (/all) needs an account. This week
-// (/this-week) is public again and also sits on the landing (founder,
-// 2026-11-17).
+// results link to them. The members list (/all) needs an account. The floor schedule stays public.
 
 // Where a reader lands after signing in when no ?next= is given. The app
 // (src/config/access.js) and the server chrome (api/_lib/renderPage.js) read it.
@@ -26,6 +24,7 @@ export const DEFAULT_SIGNED_IN_PATH = '/my-representative'
 export const GUEST_LOOKUP_PATH = '/find-my-representative'
 
 export const GATED_PATHS = Object.freeze([
+  GUEST_LOOKUP_PATH,
   '/my-representative',
   '/all',
   '/bills',

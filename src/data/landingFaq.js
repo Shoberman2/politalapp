@@ -4,15 +4,15 @@
 export const LANDING_FAQ = [
   {
     q: 'How do I find out who represents me?',
-    a: 'Enter your street address. We match it to your congressional district with U.S. Census data and show your House member and both senators. A ZIP code alone finds your two senators.',
+    a: 'Start with your ZIP code and sign in or create a free account. Add your street address if your state has more than one House district.',
   },
   {
     q: 'What happens to my ZIP code or address?',
-    a: 'No sign-up is needed to look up. Your ZIP code goes from your browser to a public lookup service (Zippopotam.us) to find your state, and a street address goes from your browser to the U.S. Census Bureau to find your district. Your ZIP code never reaches our servers.',
+    a: 'Your browser uses Zippopotam.us to find your state and the U.S. Census Bureau to match your address to a district. Your ZIP code never reaches our servers.',
   },
   {
-    q: 'Do I need an account, and what does it cost?',
-    a: 'An account is free, and you need one for the app’s tools: your representatives, the bills browser, the district map, the shutdown tracker, campaign-finance comparison, AI Congress and the members list. Looking up who represents you, this week’s votes, every member profile and record card, every bill and roll call, and the public API need no account.',
+    q: 'Do I need an account?',
+    a: 'You need a free account to find your representatives or browse bills. Individual votes and public records are open to everyone.',
   },
   {
     q: 'Where does the record come from, and how current is it?',

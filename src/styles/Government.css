@@ -34,7 +34,7 @@
 .gov-ladder-stage {
   margin-top: clamp(40px, 5vw, 64px);
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   gap: clamp(32px, 5vw, 72px);
   align-items: center;
 }
@@ -59,10 +59,9 @@
   gap: 28px;
 }
 .gov-rungs li {
-  opacity: 0.32;
-  transition: opacity 400ms ease-out;
+  transition: color 200ms ease-out;
 }
-.gov-rungs li.is-reached { opacity: 1; }
+.gov-ladder .gov-rungs li.is-reached:has(+ li:not(.is-reached)) h3 { color: var(--accent); }
 .gov-ladder .gov-rungs h3 {
   font-family: var(--sans);
   font-weight: 600;
@@ -81,13 +80,6 @@
 }
 .gov-rungs p a { color: var(--accent); text-decoration: none; }
 .gov-rungs p a:hover { text-decoration: underline; }
-.gov-ladder .gov-film-note {
-  margin: 20px 0 0;
-  text-align: center;
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--ink-3);
-}
 .gov-ladder a.btn-text { color: var(--accent); }
 .gov-ladder a.btn-text:hover { color: var(--accent-hover); }
 .gov-ladder a.gov-ladder-link { display: flex; width: fit-content; margin: 28px auto 0; min-height: 44px; }
@@ -102,6 +94,12 @@
   padding: calc(var(--section-y) / 2) 40px;
 }
 .gov-page .gov-wide > h2 { text-align: center; margin-bottom: 16px; }
+.gov-page .gov-search {
+  display: block;
+  width: min(100%, 440px);
+  margin: 24px auto;
+  font-size: 16px;
+}
 .gov-page .gov-sub {
   max-width: 38rem;
   margin: 0 auto;
@@ -141,7 +139,7 @@
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 3 / 2;
+  aspect-ratio: 16 / 9;
   object-fit: cover;
   transition: transform 250ms ease-out;
 }
@@ -246,7 +244,7 @@
   color: var(--ink-3);
 }
 
-.gov-dept-count { display: block; margin-top: 2px; font-size: 15px; color: var(--ink-3); }
+.gov-dept-count { display: block; margin-top: 4px; font-size: 16px; color: var(--ink-3); }
 
 /* inside a department: its agencies, and what Congress does to it */
 .gov-part { margin-top: clamp(40px, 5vw, 56px); }
@@ -319,7 +317,18 @@
   .gov-page .gov-wide { padding-left: 20px; padding-right: 20px; }
   .gov-film video,
   .gov-film img { border-radius: var(--r-card); }
-  .gov-depts { grid-template-columns: minmax(0, 1fr); }
+  .gov-depts { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .gov-dept {
+    display: grid;
+    grid-template-columns: 30% 1fr;
+    align-items: center;
+    column-gap: 16px;
+  }
+  .gov-dept .gov-dept-photo { grid-row: 1 / 4; }
+  .gov-dept .gov-dept-photo img { aspect-ratio: 1; }
+  .gov-dept .gov-dept-name { margin: 0; font-size: 20px; }
+  .gov-dept .gov-dept-head { font-size: 16px; }
+  .gov-dept .gov-dept-count { font-size: 16px; }
   .gov-facts { grid-template-columns: minmax(0, 1fr); }
   .gov-components { grid-template-columns: minmax(0, 1fr); }
   .gov-sheet-photo img { aspect-ratio: 16 / 9; }

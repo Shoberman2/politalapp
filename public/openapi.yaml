@@ -441,7 +441,7 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      description: Optional. Free and paid keys start with bw_live_ and raise rate limits.
+      description: Optional. Free keys start with bw_live_ and raise rate limits.
   parameters:
     bioguideId:
       name: bioguideId
@@ -521,7 +521,7 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     RateLimited:
-      description: Per-minute, per-day (anonymous), or monthly (paid key) limit reached
+      description: Per-minute, per-day (anonymous), or monthly limit reached
       headers:
         Retry-After:
           $ref: "#/components/headers/RetryAfter"
@@ -761,7 +761,7 @@ components:
               description: Present on anonymous and free-key limits
             used:
               type: integer
-              description: Present on monthly paid-key limits
+              description: Present on monthly limits
     FloorScheduleWeek:
       type: object
       properties:

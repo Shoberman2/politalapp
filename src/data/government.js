@@ -12,19 +12,18 @@
 export const GOV_AS_OF = "2026-11-16"
 
 // The film: a scale model made with Higgsfield (image and video generation),
-// not a photograph of a real place. The page says so under it.
+// not a photograph of a real place.
 export const GOV_FILM = {
   src: '/gov/hierarchy.mp4',
   poster: '/gov/hierarchy.jpg',
   alt: 'A white scale model in three tiers: the White House on top, fifteen department buildings in a row under it, and a field of small office blocks at the bottom.',
-  note: 'The model is an illustration made with AI. The buildings further down this page are real photographs.',
 }
 
 // `at` is the second of the film at which the camera reaches that tier.
 export const GOV_LADDER = [
-  { id: 'president', at: 0, title: 'At the top: the President', body: 'One elected person leads the executive branch. The President signs or vetoes the bills Congress passes and commands the military.' },
-  { id: 'departments', at: 2.4, title: 'In the middle: 15 departments', body: 'Each one covers a part of national life, such as defense, health or transportation. The President picks each leader, and the Senate must confirm them.' },
-  { id: 'workers', at: 5, title: 'At the bottom: about 2.0 million workers', body: 'Nearly all are career staff who stay when the President changes. They process benefits, inspect food, forecast the weather and guard the borders.', source: "https://data.opm.gov/explore-data/analytics/workforce-size-and-composition", sourceLabel: 'OPM, September 2026' },
+  { id: 'president', at: 0, title: 'The President', body: 'The president leads the executive branch and signs or vetoes bills passed by Congress.' },
+  { id: 'departments', at: 2.4, title: 'The Departments', body: 'Each department oversees a part of public life. The Senate confirms the president’s nominees to lead them.' },
+  { id: 'workers', at: 5, title: 'Federal Employees', body: 'Career staff deliver services from weather forecasts to benefit payments.', source: "https://data.opm.gov/explore-data/analytics/workforce-size-and-composition", sourceLabel: 'OPM workforce data' },
 ]
 
 export const DEPARTMENTS = [

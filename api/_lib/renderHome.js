@@ -105,8 +105,7 @@ export function renderHomeBody(data) {
   <section class="hero">
     <div class="hero-inner">
       <h1 class="hero-title">${escapeHtml(HOME_H1)}</h1>
-      <p class="hero-mission">${escapeHtml(BRAND.mission)}</p>
-      <p class="home-about">${escapeHtml(HOME_ABOUT)}</p>
+      <p class="hero-mission">Enter your ZIP code to get started.</p>
       <p><a class="btn-primary" href="/auth?mode=signup&amp;next=%2Fmy-representative">Find my reps</a></p>
     </div>
   </section>
@@ -122,7 +121,7 @@ export function renderHomeBody(data) {
     <ul>${features}</ul>
   </section>
   <section class="home-faq" aria-labelledby="home-faq-h">
-    <h2 id="home-faq-h">Questions, Answered</h2>
+    <h2 id="home-faq-h">Common Questions</h2>
     ${faq}
   </section>
   <footer class="home-links">${links} · <a href="/llms.txt">For agents</a>${recorded ? `<p class="home-updated">Data updated ${escapeHtml(recorded)}.</p>` : ''}</footer>

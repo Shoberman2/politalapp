@@ -135,49 +135,21 @@ describe('Landing — "See every vote" step', () => {
     expect(card.querySelectorAll('.mk-skel').length).toBeGreaterThan(0)
   })
 
-  it('renders a lookup result beside the field that was actually used', async () => {
-    // The closing section used to be a button that only scrolled back to the
-    // top. It now runs the real lookup, so the result has to land next to the
-    // field the reader used instead of somewhere off-screen.
+  it.each(['hero', 'finale'])('hands off the %s ZIP without requesting guest results', (place) => {
     services.getRecentFloorVotes.mockResolvedValue({ votes: [], recordedThrough: null })
-    services.getDistrictFromAddress.mockResolvedValue({ state: 'CA', city: 'Beverly Hills' })
-
     const { container } = renderLanding()
-
-    const finaleForm = container.querySelector('.finale .lookup-form')
-    expect(finaleForm).not.toBeNull()
-
-    fireEvent.change(finaleForm.querySelector('input'), { target: { value: '90210' } })
-    fireEvent.submit(finaleForm)
-
-    await waitFor(() => {
-      expect(container.querySelector('.finale .lookup-result')).not.toBeNull()
-    })
-    // ...and nowhere else.
-    expect(container.querySelector('.hero .lookup-result')).toBeNull()
-    expect(within(container.querySelector('.finale')).getByText('2 Senators found.')).toBeTruthy()
-  })
-
-  it('routes the opening form’s result to the opening form', async () => {
-    services.getRecentFloorVotes.mockResolvedValue({ votes: [], recordedThrough: null })
-    services.getDistrictFromAddress.mockResolvedValue({ state: 'MA', city: 'Boston' })
-
-    const { container } = renderLanding()
-
-    const turnForm = container.querySelector('.hero .lookup-form')
-    fireEvent.change(turnForm.querySelector('input'), { target: { value: '02134' } })
-    fireEvent.submit(turnForm)
-
-    await waitFor(() => {
-      expect(container.querySelector('.hero .lookup-result')).not.toBeNull()
-    })
-    expect(container.querySelector('.finale .lookup-result')).toBeNull()
+    const form = container.querySelector('.' + place + ' .lookup-form')
+    fireEvent.change(form.querySelector('input'), { target: { value: '02134' } })
+    fireEvent.submit(form)
+    expect(JSON.parse(sessionStorage.getItem('bw-pending-zip')).zip).toBe('02134')
+    expect(services.getDistrictFromAddress).not.toHaveBeenCalled()
+    sessionStorage.clear()
   })
 
   it('shows one section per platform feature, each with a text link', () => {
     services.getRecentFloorVotes.mockResolvedValue({ votes: [], recordedThrough: null })
     const { container } = renderLanding()
-    const features = container.querySelectorAll('.features .feature')
+    const features = container.querySelectorAll('.features article.feature')
     expect(features.length).toBe(4)
     expect([...features].map((f) => f.className.replace('feature feature-', ''))).toEqual(
       ['find', 'bills', 'votes', 'write'])

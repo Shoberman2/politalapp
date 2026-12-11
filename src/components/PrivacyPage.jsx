@@ -33,8 +33,8 @@ function PrivacyPage() {
         <div className="ip-inner">
           <h1 className="ip-title">Privacy Notice</h1>
           <p className="ip-lede">
-            Representative lookup, member profiles, record cards, bills, roll call votes, this week’s votes and
-            the members list need no account. The app’s tools (saved representatives, the bills browser, the district
+            Member profiles, record cards, bills, roll call votes, this week’s votes and
+            the members list need no account. The app’s tools (representative lookup, saved representatives, the bills browser, the district
             map, the shutdown tracker, campaign-finance comparison and AI Congress) need a free one. This page
             explains, in plain language, the small amount of information we do handle and why.
           </p>
@@ -55,7 +55,7 @@ function PrivacyPage() {
               <strong>Tell your rep messages are never sent to or stored by us.</strong> You write the text in your
               browser and send it yourself through your representative’s official contact page.
             </li>
-            <li>When you choose to save an address from guest lookup, it is stored in your browser.</li>
+            <li>When you choose to save an address from lookup, it is stored in your browser.</li>
             <li>We don’t sell personal information, and we don’t use it for advertising.</li>
           </ul>
         </div>
@@ -68,7 +68,7 @@ function PrivacyPage() {
             When you look up a ZIP code, your browser sends it to the free Zippopotam.us service to find your state.
             When you enter a street address, your browser sends it to the U.S. Census Bureau’s public geocoder to find
             your district. Neither request goes through {BRAND.name}’s servers, and we never log or store them.
-            Your browser saves the address when you choose to save it from guest lookup or look it up in the
+            Your browser saves the address when you choose to save it from lookup or look it up in the
             signed-in app. You can remove it by clearing this site’s data in your browser.
           </p>
         </div>
@@ -101,9 +101,9 @@ function PrivacyPage() {
         <div className="ip-inner">
           <h2>Accounts</h2>
           <p>
-            An account is free. You need one for the app’s tools (saved representatives, the bills browser, the district map, the shutdown
+            An account is free. You need one for the app’s tools (representative lookup, saved representatives, the bills browser, the district map, the shutdown
             tracker, campaign-finance comparison and AI Congress) and for an API
-            key; representative lookup, member profiles, record cards, bills, votes and the members list don’t need one. Accounts are handled by Supabase
+            key. Member profiles, record cards, bills, votes and the members list don’t need one. Accounts are handled by Supabase
             Auth. It stores your email address and a hash of your password, never the password itself, and we keep a
             profile record linked to it. If you ask to reset your password, a one-time link is emailed to your
             account address. Your signed-in session is kept in your browser’s local storage.
@@ -197,6 +197,7 @@ function PrivacyPage() {
             at any time by clearing this site’s data. The site’s local storage holds:
           </p>
           <ul className="ip-bullets" data-testid="storage-keys">
+            <li><code>bw-pending-zip</code> keeps your ZIP in this tab through sign-up. We clear it after lookup and ignore it after 30 minutes.</li>
             <li><code>userData</code>: the address you entered to find your representatives, and any members you saved as favorites.</li>
             <li>
               <code>wrote:v1</code>: the messages you marked as sent: the member, the bill, vote, or member page it was

@@ -18,7 +18,7 @@ export const DEFAULT_OG_IMAGE = `${SITE_URL}/congress.jpg`
 export const HOME_TITLE = 'How Did My Rep Vote? Congress Voting Records | BallotWatch'
 export const HOME_DESCRIPTION = 'How did your representative vote? Search the congressional voting record: every roll call, bill and member of Congress, linked to its official source.'
 
-export const HOME_H1 = 'How Your Rep Voted'
+export const HOME_H1 = 'How Did Your Rep Vote?'
 
 // One plain-language paragraph: what BallotWatch is, for people and for
 // answer engines quoting a definition.
@@ -28,10 +28,10 @@ export const HOME_ABOUT = `${BRAND.name} is a free, open-source, nonpartisan rec
 // landing swaps one link for a live one (the featured member's record card);
 // `href` here is the fallback.
 export const HOME_FEATURES = [
-  { id: 'find', title: 'Know Who Speaks For You', body: 'Your address finds your House member and both senators, from U.S. Census district data. A ZIP code alone finds your senators.', href: '/my-representative', label: 'Save my reps (free account)' },
-  { id: 'bills', title: 'Every Bill, Explained In Plain English', body: 'Bills are written in dense legal language. We explain each one in a few everyday sentences: what it would change and who it affects. Written with AI from the bill’s own text, never guessed from its title. The full official text is one click away.', href: '/bills', label: 'Browse bills (free account)' },
-  { id: 'votes', title: 'See Exactly How They Voted', body: 'Every recorded vote (a roll call), this week’s and every one before it, with each member’s yes or no linked to the official record. Every member gets the same one-screen card: votes cast, votes missed and the latest votes. No scores, no spin.', href: '/my-representative', label: 'See your members’ records' },
-  { id: 'write', title: 'Then Write To The Person Who Cast It', body: 'Your message starts with the facts of the vote. You add your words and send it yourself.', href: '/how-it-works', label: 'How Tell your rep works' },
+  { id: 'find', title: 'Know Who Speaks For You', body: 'Find your House member and senators. See how each voted.', href: '/how-it-works', label: 'How it works' },
+  { id: 'bills', title: 'What Does This Bill Change?', body: 'Read the summary and check the original text.', href: '/bills', label: 'Browse bills' },
+  { id: 'votes', title: 'Check Their Votes', body: 'See each vote alongside the official roll call.', href: '/my-representative', label: 'See your members’ records' },
+  { id: 'write', title: 'Write to Your Rep', body: 'Pick a vote and add your own message.', href: '/how-it-works', label: 'How it works' },
 ]
 
 export const HOME_LINKS = [
