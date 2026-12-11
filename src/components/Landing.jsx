@@ -1,11 +1,14 @@
 import { ordinalCongress } from '../../shared/memberRecord.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
 import { getDistrictFromAddress, US_STATES } from '../services/district'
 import { getFeaturedMembers, getTrendingBills } from '../services/congress'
 import { getRecentFloorVotes, pickHeadlineVote, rollCallHref, hasSomethingToShow, getPartyBreaks } from '../services/floorVotes'
 import { getMemberRecord } from '../services/memberRecord'
 import { saveUserAddress } from '../services/userService'
+import { GUEST_LOOKUP_PATH } from '../config/access'
+import { recordPilotMatch, recordPilotRecordClick, recordPilotStart } from '../services/lookupPilot'
 import { findMembersForDistrict } from '../services/myMembers'
 import { displayName } from '../utils/tellYourRepDraft'
 import RecordLink from './RecordLink'
@@ -132,6 +135,7 @@ function voteSubject(v, max = 110) {
 
 function Landing() {
   const navigate = useNavigate()
+  const { user } = useAuth()
   const [zip, setZip] = useState('')
   const [lookup, setLookup] = useState(null)
   // Which of the two lookup forms was submitted, so the result renders next to
@@ -261,6 +265,7 @@ function Landing() {
       return
     }
 
+    recordPilotStart()
     setLookup({ code: value, body: 'Matching your ZIP to a district…', sub: '' })
     const info = await getDistrictFromAddress(value)
     if (seq !== lookupSeq.current) return
@@ -302,6 +307,7 @@ function Landing() {
     if (seq !== lookupSeq.current) return
     const house = members.filter((m) => m.chamber === 'house').length
     const senators = members.filter((m) => m.chamber === 'senate').length
+    if (house || senators) recordPilotMatch(house ? 'house' : 'senate')
     const parts = [
       house ? `${house} Representative${house === 1 ? '' : 's'}` : null,
       senators ? `${senators} Senator${senators === 1 ? '' : 's'}` : null,
@@ -318,8 +324,12 @@ function Landing() {
   }
 
   const handleViewProfiles = () => {
-    if (lookup?.address) saveUserAddress(lookup.address)
-    navigate('/my-representative')
+    if (user) {
+      if (lookup?.address) saveUserAddress(lookup.address)
+      navigate('/my-representative')
+    } else {
+      navigate(GUEST_LOOKUP_PATH, { state: { zipLookup: lookup?.address } })
+    }
   }
 
   // The one primary action, rendered at both the top of the page and the
@@ -351,10 +361,13 @@ function Landing() {
             {lookup.body}
             {lookup.sub && <small>{lookup.sub}</small>}
           </span>
-          {lookup.address && (
+          {lookup.address && (user || !lookup.houseKnown) && (
             <button type="button" className="lr-go btn-text" onClick={handleViewProfiles}>
               {lookup.houseKnown ? 'View profiles' : 'Add your address'}
             </button>
+          )}
+          {!user && lookup.membersStatus === 'error' && lookup.houseKnown && (
+            <button type="button" className="lr-go btn-text" onClick={handleViewProfiles}>Try an address</button>
           )}
           {lookup.membersStatus === 'loading' && <p className="lr-note">Finding the members by name…</p>}
           {lookup.membersStatus === 'error' && <p className="lr-note">Member names could not be loaded right now.</p>}
@@ -364,7 +377,7 @@ function Landing() {
                 <li key={m.bioguideId}>
                   <span className="lr-m-name">{displayName(m.name)}</span>
                   <span className="lr-m-seat">{m.chamber === 'senate' ? 'Senator' : 'Representative'}</span>
-                  <RecordLink bioguideId={m.bioguideId} name={displayName(m.name)} className="lr-m-record" />
+                  <RecordLink bioguideId={m.bioguideId} name={displayName(m.name)} className="lr-m-record" onClick={recordPilotRecordClick} />
                 </li>
               ))}
             </ul>

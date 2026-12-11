@@ -1,6 +1,6 @@
 import axios from 'axios'
 import { resolveMemberImageUrl } from '../utils/memberImage'
-import { isAtLargeState, normalizeCensusDistrict } from '../../shared/atLargeStates.js'
+import { DELEGATE_JURISDICTIONS, isAtLargeState, normalizeCensusDistrict } from '../../shared/atLargeStates.js'
 import { censusVintage } from '../../shared/censusVintage.js'
 
 import { CONGRESS_PROXY_BASE, installProxyPaths } from './apiProxy'
@@ -226,11 +226,12 @@ export const getRepresentativesByState = async (stateAbbr, district = null) => {
 }
 
 // Map state names to abbreviations
-const stateNameToAbbr = {}
-US_STATES.forEach(s => {
-  stateNameToAbbr[s.name.toLowerCase()] = s.abbr
-  stateNameToAbbr[s.abbr.toLowerCase()] = s.abbr
-})
+const stateNameToAbbr = {
+  ...Object.fromEntries([...US_STATES, ...DELEGATE_JURISDICTIONS].flatMap(({ name, abbr }) => [
+    [name.toLowerCase(), abbr], [abbr.toLowerCase(), abbr],
+  ])),
+  'u.s. virgin islands': 'VI',
+}
 
 // Helper to normalize state to abbreviation
 const normalizeState = (state) => {
@@ -298,7 +299,7 @@ const fetchAllMembersWithCache = async () => {
   }
 
   _membersCacheTime = now
-  _membersCachePromise = (async () => {
+  const request = (async () => {
     const allMembers = []
     let offset = 0
     const limit = 250
@@ -324,7 +325,11 @@ const fetchAllMembersWithCache = async () => {
     return allMembers
   })()
 
-  return _membersCachePromise
+  _membersCachePromise = request
+  void request.catch(() => {
+    if (_membersCachePromise === request) _membersCachePromise = null
+  })
+  return request
 }
 
 // Get House representative for a specific district

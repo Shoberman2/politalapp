@@ -181,7 +181,7 @@ describe('information pages', () => {
   it('privacy notice says Tell your rep text is not sent or stored', () => {
     const { container } = renderAt('/privacy', <PrivacyPage />)
     expect(container.textContent).toMatch(/Tell your rep messages are never sent to or stored by us/)
-    expect(container.textContent).toMatch(/Last updated: November 14, 2026/)
+    expect(container.textContent).toMatch(/Last updated: December 11, 2026/)
   })
 
   it('privacy notice is accurate about accounts and the ZIP lookup', () => {
@@ -211,8 +211,11 @@ describe('information pages', () => {
 // The privacy notice must name every custom analytics event and every
 // localStorage key the app writes. The hardcoded lists are the reviewed
 // truth; the source scan fails when code adds one the notice doesn't mention.
-const TRACKED_EVENTS = ['draft_opened', 'contact_page_opened', 'message_sent_confirmed', 'record_shared']
-const STORAGE_KEYS = ['userData', 'wrote:v1', 'bw-theme', 'chamber_scrubber_taught_v1', 'fec_', 'vpa_', 'vpa_index', 'nb_editorial_', 'shutdownBannerDismissed']
+const TRACKED_EVENTS = [
+  'draft_opened', 'contact_page_opened', 'message_sent_confirmed', 'record_shared',
+  'rep_pilot_start', 'rep_pilot_record_clicked', 'rep_pilot_result',
+]
+const STORAGE_KEYS = ['userData', 'wrote:v1', 'bw-theme', 'chamber_scrubber_taught_v1', 'fec_', 'vpa_', 'vpa_index', 'nb_editorial_', 'shutdownBannerDismissed', 'bw-representative-pilot-v1']
 
 function sourceFiles(dir) {
   const out = []
@@ -237,8 +240,8 @@ describe('privacy notice matches what the code does', () => {
   it('every event name sent from src/ is in the reviewed list (and so on the page)', () => {
     const found = new Set()
     for (const [, text] of sources) {
-      // Direct calls, plus TellYourRep's countEvent wrapper around track().
-      for (const m of text.matchAll(/\b(?:track|countEvent|countShare)\(\s*['"]([a-z0-9_]+)['"]/g)) found.add(m[1])
+      // Direct calls and the feature-specific telemetry wrappers.
+      for (const m of text.matchAll(/\b(?:track|countEvent|countShare|sendLookupPilotEvent)\(\s*['"]([a-z0-9_]+)['"]/g)) found.add(m[1])
     }
     expect(found.size).toBeGreaterThan(0)
     for (const name of found) expect(TRACKED_EVENTS).toContain(name)

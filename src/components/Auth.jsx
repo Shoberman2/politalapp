@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { BRAND } from '../config/brand'
 import { safeNextPath } from '../utils/safeNextPath'
-import { DEFAULT_SIGNED_IN_PATH } from '../config/access'
+import { DEFAULT_SIGNED_IN_PATH, GUEST_LOOKUP_PATH } from '../config/access'
+import { IS_PUBLIC_RECORD_PREVIEW } from '../config/features'
 import SEO from './SEO'
 import '../styles/Auth.css'
 
@@ -26,6 +27,7 @@ function modeFrom(search) {
 function useGoogleEnabled() {
   const [enabled, setEnabled] = useState(false)
   useEffect(() => {
+    if (IS_PUBLIC_RECORD_PREVIEW) return undefined
     const url = import.meta.env.VITE_SUPABASE_URL
     const key = import.meta.env.VITE_SUPABASE_ANON_KEY
     if (!url || !key || typeof fetch !== 'function') return undefined
@@ -149,6 +151,20 @@ function Auth() {
       setLoading(false)
     }
   }
+
+  // Keep production sign-in out of the protected public-data preview.
+  if (IS_PUBLIC_RECORD_PREVIEW) return (
+    <div className="bw auth-page">
+      <SEO title="Sign in" path="/auth" noindex />
+      <div className="auth-column">
+        <div className="auth-header">
+          <h1 className="auth-title">Sign In</h1>
+          <p className="auth-tagline">This preview is limited to public records.</p>
+        </div>
+        <Link className="btn-primary" to={GUEST_LOOKUP_PATH}>Find my reps</Link>
+      </div>
+    </div>
+  )
 
   // Already signed in: go straight to where they were headed.
   if (!authLoading && user) return <Navigate to={nextPath} replace />

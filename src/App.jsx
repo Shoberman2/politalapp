@@ -7,6 +7,7 @@ import AuthCallback from './components/AuthCallback'
 import ResetPassword from './components/ResetPassword'
 import AccessGate from './components/AccessGate'
 import MyPolitician from './components/MyPolitician'
+import GuestRepresentativeLookup from './components/GuestRepresentativeLookup'
 import CivicBriefing from './components/CivicBriefing'
 import AllPoliticians from './components/AllPoliticians'
 import MembersIndex from './components/MembersIndex'
@@ -46,6 +47,7 @@ import RollCallPage from './components/RollCallPage'
 import ThisWeekPage from './components/ThisWeekPage'
 import MemberRecord from './components/MemberRecord'
 import { SHOW_BILL_ALERTS, SHOW_BRIEFINGS } from './config/features'
+import { GUEST_LOOKUP_PATH } from './config/access'
 
 // Feature flag gates the /committee/:code route registration.
 // When false, requests fall through to the catch-all redirect to "/" — no
@@ -71,6 +73,7 @@ function App() {
         <Routes>
           {/* Public routes */}
           <Route path="/" element={<Landing />} />
+          <Route path={GUEST_LOOKUP_PATH} element={<GuestRepresentativeLookup />} />
           <Route path="/auth" element={<Auth />} />
           <Route path="/auth/callback" element={<AuthCallback />} />
           <Route path="/auth/reset" element={<ResetPassword />} />

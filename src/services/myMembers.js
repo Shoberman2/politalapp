@@ -61,8 +61,9 @@ export async function findMembersForDistrict(state, district = null) {
   if (senators.status === 'fulfilled') {
     for (const s of senators.value || []) members.push({ ...s, chamber: 'senate' })
   }
-  if (!members.length && house.status === 'rejected' && senators.status === 'rejected') {
-    throw senators.reason || house.reason
+  if (!members.length && senators.status === 'rejected') throw senators.reason
+  if (!members.length && house.status === 'rejected') {
+    throw house.reason
   }
   return members
 }

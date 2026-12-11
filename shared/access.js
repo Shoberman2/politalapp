@@ -23,6 +23,7 @@
 // Where a reader lands after signing in when no ?next= is given. The app
 // (src/config/access.js) and the server chrome (api/_lib/renderPage.js) read it.
 export const DEFAULT_SIGNED_IN_PATH = '/my-representative'
+export const GUEST_LOOKUP_PATH = '/find-my-representative'
 
 export const GATED_PATHS = Object.freeze([
   '/my-representative',

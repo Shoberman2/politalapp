@@ -1,0 +1,90 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { HelmetProvider } from 'react-helmet-async'
+import { MemoryRouter } from 'react-router-dom'
+
+const { geocode, members, save, track } = vi.hoisted(() => ({
+  geocode: vi.fn(), members: vi.fn(), save: vi.fn(), track: vi.fn(),
+}))
+
+vi.mock('../../src/services/district', async (original) => ({
+  ...await original(), getCongressionalDistrict: geocode,
+}))
+vi.mock('../../src/services/myMembers', () => ({ findMembersForDistrict: members }))
+vi.mock('../../src/services/userService', () => ({ saveUserAddress: save }))
+vi.mock('@vercel/analytics', () => ({ track }))
+
+import GuestRepresentativeLookup from '../../src/components/GuestRepresentativeLookup'
+
+const rep = { bioguideId: 'V000081', name: 'Velázquez, Nydia', chamber: 'house' }
+const senator = { bioguideId: 'G000555', name: 'Gillibrand, Kirsten', chamber: 'senate' }
+const input = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+const submit = () => fireEvent.click(screen.getByRole('button', { name: 'Find my reps' }))
+
+function renderGuest() {
+  return render(
+    <HelmetProvider>
+      <MemoryRouter initialEntries={[{ pathname: '/find-my-representative',
+        state: { zipLookup: { city: 'New York', state: 'NY', zip: '10001' } },
+      }]}>
+        <GuestRepresentativeLookup />
+      </MemoryRouter>
+    </HelmetProvider>,
+  )
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  localStorage.clear()
+})
+afterEach(cleanup)
+
+describe('guest representative lookup', () => {
+  it('prefills the ZIP handoff and links the exact House record before offering account creation', async () => {
+    geocode.mockResolvedValue({ state: 'NY', district: '7' })
+    members.mockResolvedValue([rep, senator])
+    renderGuest()
+    expect(screen.getByLabelText('ZIP code').value).toBe('10001')
+    input('Street address', ' 123 Main St ')
+    submit()
+    const record = await screen.findByRole('link', { name: 'Record in 60 seconds: Nydia Velázquez' })
+    expect(record.getAttribute('href')).toContain('/politician/V000081-')
+    expect(geocode).toHaveBeenCalledWith('123 Main St', 'New York', 'NY', '10001')
+    expect(members).toHaveBeenCalledWith('NY', '7')
+    expect(save).not.toHaveBeenCalled()
+    expect(track).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('link', { name: 'Create an account to save' }))
+    expect(save).toHaveBeenCalledWith({ street: '123 Main St', city: 'New York', state: 'NY', zip: '10001' })
+  })
+
+  it('shows state senators after an unmatched address and explains how to check the district', async () => {
+    geocode.mockResolvedValue(null)
+    members.mockResolvedValue([senator])
+    renderGuest()
+    input('Street address', '123 Main St')
+    submit()
+    await screen.findByText(/couldn’t match this address/)
+    expect(members).toHaveBeenCalledWith('NY', null)
+    expect(screen.queryByRole('link', { name: 'Create an account to save' })).toBeNull()
+  })
+
+  it('handles a district without a House member separately from a geocoder miss', async () => {
+    geocode.mockResolvedValue({ state: 'NY', district: '7' })
+    members.mockResolvedValue([senator])
+    renderGuest()
+    input('Street address', '123 Main St')
+    submit()
+    await screen.findByText(/couldn’t find a current House member/)
+    expect(screen.getByText('NY · District 7')).toBeTruthy()
+  })
+
+  it('looks up an at-large delegate and labels the seat correctly', async () => {
+    members.mockResolvedValue([{ bioguideId: 'N000147', name: 'Norton, Eleanor Holmes', chamber: 'house' }])
+    renderGuest()
+    input('State', 'DC')
+    submit()
+    expect(await screen.findByText('House delegate')).toBeTruthy()
+    expect(members).toHaveBeenCalledWith('DC', '0')
+    expect(geocode).not.toHaveBeenCalled()
+  })
+})

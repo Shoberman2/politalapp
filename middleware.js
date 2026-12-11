@@ -19,6 +19,7 @@
 
 import { classifyAgent, classifyClient, agentSurface } from './shared/agents.js'
 import { logAgentEvent, clientIpFromHeaders } from './shared/agentLog.js'
+import { isPublicRecordPreview } from './shared/publicRecordPreview.js'
 
 export const config = {
   matcher: ['/', '/((?!assets/|fonts/|favicon|apple-touch-icon|.*\\.(?:png|jpe?g|gif|svg|webp|avif|ico|css|js|mjs|map|woff2?|ttf|otf)$).*)'],
@@ -58,13 +59,17 @@ export function agentEventFor(request) {
 }
 
 export default function middleware(request, context) {
+  const url = new URL(request.url)
+  if (isPublicRecordPreview(process.env) && /^\/api\/(checkout|briefings)(\/|$)/i.test(url.pathname)) {
+    return Response.json({ error: 'This preview is limited to public records.' }, { status: 403 })
+  }
+
   const event = agentEventFor(request)
   if (event) {
     const pending = logAgentEvent(event)
     if (context?.waitUntil) context.waitUntil(pending)
   }
 
-  const url = new URL(request.url)
   if (url.pathname !== '/') return undefined
   const target = prefersMarkdown(request.headers.get('accept')) ? HOME_MARKDOWN_PATH : HOME_PRERENDER_PATH
   return new Response(null, {

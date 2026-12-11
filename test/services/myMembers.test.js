@@ -42,6 +42,14 @@ describe('findMembersForAddress', () => {
     expect(r).toEqual({ state: 'CA', district: null, members: sens })
   })
 
+  it('reports the upstream failure when the only attempted chamber fails', async () => {
+    district.getDistrictFromAddress.mockResolvedValue({ state: 'CA', district: null })
+    district.getSenatorsForState.mockRejectedValueOnce(new Error('Congress.gov unavailable'))
+    await expect(findMembersForAddress({ zip: '94110' })).rejects.toThrow('Congress.gov unavailable')
+    await expect(findMembersForAddress({ zip: '94110' })).resolves.toEqual({ state: 'CA', district: null, members: sens })
+    expect(district.getHouseRepForDistrict).not.toHaveBeenCalled()
+  })
+
   it('resolves at-large states from the ZIP alone', async () => {
     district.getDistrictFromAddress.mockResolvedValue({ state: 'AK', district: '0' })
     await findMembersForAddress({ zip: '99501' })

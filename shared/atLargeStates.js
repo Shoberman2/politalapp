@@ -22,7 +22,15 @@ export const AT_LARGE_STATES = Object.freeze(['AK', 'DE', 'ND', 'SD', 'VT', 'WY'
  * none has senators, so the "1 Representative and 2 Senators" path does not
  * apply to them.
  */
-export const NON_VOTING_DELEGATE_JURISDICTIONS = Object.freeze(['DC', 'PR', 'GU', 'VI', 'AS', 'MP'])
+export const DELEGATE_JURISDICTIONS = Object.freeze([
+  { abbr: 'DC', name: 'District of Columbia' },
+  { abbr: 'PR', name: 'Puerto Rico' },
+  { abbr: 'GU', name: 'Guam' },
+  { abbr: 'VI', name: 'Virgin Islands' },
+  { abbr: 'AS', name: 'American Samoa' },
+  { abbr: 'MP', name: 'Northern Mariana Islands' },
+])
+export const NON_VOTING_DELEGATE_JURISDICTIONS = Object.freeze(DELEGATE_JURISDICTIONS.map(({ abbr }) => abbr))
 
 const AT_LARGE = new Set(AT_LARGE_STATES)
 const DELEGATES = new Set(NON_VOTING_DELEGATE_JURISDICTIONS)

@@ -10,7 +10,7 @@ import '../styles/InfoPage.css'
 // reviewed by counsel. Have counsel review it before relying on it, and update
 // it whenever data handling changes.
 
-const LAST_UPDATED = 'November 14, 2026'
+const LAST_UPDATED = 'December 11, 2026'
 const REPO_URL = 'https://github.com/Shoberman2/politalapp'
 
 function ContactLine() {
@@ -33,10 +33,10 @@ function PrivacyPage() {
         <div className="ip-inner">
           <h1 className="ip-title">Privacy Notice</h1>
           <p className="ip-lede">
-            Member profiles, record cards, bills, roll call votes, this week’s votes and the members list need no
-            account. The app’s tools (your representatives, the bills browser, the district map, the shutdown
-            tracker, campaign-finance comparison and AI Congress) need a free one. This page explains, in plain
-            language, the small amount of information we do handle and why.
+            Representative lookup, member profiles, record cards, bills, roll call votes, this week’s votes and
+            the members list need no account. The app’s tools (saved representatives, the bills browser, the district
+            map, the shutdown tracker, campaign-finance comparison and AI Congress) need a free one. This page
+            explains, in plain language, the small amount of information we do handle and why.
           </p>
           <p className="ip-updated">Last updated: {LAST_UPDATED}</p>
         </div>
@@ -55,7 +55,7 @@ function PrivacyPage() {
               <strong>Tell your rep messages are never sent to or stored by us.</strong> You write the text in your
               browser and send it yourself through your representative’s official contact page.
             </li>
-            <li>If you enter an address to find your representatives, it is saved on your device, not on our servers.</li>
+            <li>When you choose to save an address from guest lookup, it is stored in your browser.</li>
             <li>We don’t sell personal information, and we don’t use it for advertising.</li>
           </ul>
         </div>
@@ -67,9 +67,9 @@ function PrivacyPage() {
           <p>
             When you look up a ZIP code, your browser sends it to the free Zippopotam.us service to find your state.
             When you enter a street address, your browser sends it to the U.S. Census Bureau’s public geocoder to find
-            your district. Neither request goes through {BRAND.name}’s servers, and we never log or store them. If
-            you click through to the app, the address is saved only in your browser’s local storage so you don’t
-            have to type it again. You can remove it by clearing this site’s data in your browser.
+            your district. Neither request goes through {BRAND.name}’s servers, and we never log or store them.
+            Your browser saves the address when you choose to save it from guest lookup or look it up in the
+            signed-in app. You can remove it by clearing this site’s data in your browser.
           </p>
         </div>
       </section>
@@ -101,9 +101,9 @@ function PrivacyPage() {
         <div className="ip-inner">
           <h2>Accounts</h2>
           <p>
-            An account is free. You need one for the app’s tools (your representatives, the bills browser, the district map, the shutdown
+            An account is free. You need one for the app’s tools (saved representatives, the bills browser, the district map, the shutdown
             tracker, campaign-finance comparison and AI Congress) and for an API
-            key; member profiles, record cards, bills, votes and the members list don’t need one. Accounts are handled by Supabase
+            key; representative lookup, member profiles, record cards, bills, votes and the members list don’t need one. Accounts are handled by Supabase
             Auth. It stores your email address and a hash of your password, never the password itself, and we keep a
             profile record linked to it. If you ask to reset your password, a one-time link is emailed to your
             account address. Your signed-in session is kept in your browser’s local storage.
@@ -161,6 +161,13 @@ function PrivacyPage() {
               <code>record_shared</code>: the member’s Bioguide ID and how the record card was shared (copy, native
               share, X, Bluesky, Facebook, or email). Never the share text.
             </li>
+            <li>
+              If you join the representative lookup study, <code>rep_pilot_start</code> and{' '}
+              <code>rep_pilot_record_clicked</code> carry the study week. <code>rep_pilot_result</code> carries the
+              week, the result type (House member, delegate, or Senate), whether it was your first result that
+              week, whether it was a return, whether it was your first return, and whether you used a study update
+              link. These events contain no address, ZIP code, member ID, or participant ID.
+            </li>
           </ul>
         </div>
       </section>
@@ -196,6 +203,11 @@ function PrivacyPage() {
               about, and when you marked it. Never the message text. Up to 200 entries.
             </li>
             <li><code>bw-theme</code>: your light or dark theme choice, set under Account when you are signed in.</li>
+            <li>
+              <code>bw-representative-pilot-v1</code> remembers your opt-in, the study start date, and which results
+              and record clicks were counted each week. Leaving the study clears it. It stops counting after
+              week three.
+            </li>
             <li><code>chamber_scrubber_taught_v1</code>: that you have seen the chamber chart hint.</li>
             <li>Your signed-in session (Supabase’s <code>sb-…-auth-token</code>), only if you sign in.</li>
             <li>

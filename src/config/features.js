@@ -8,3 +8,6 @@ export const SHOW_BRIEFINGS = false
 // Email delivery for bill alerts, if alerts come back. Stays opt-in until a
 // verified sender and delivery credentials are configured.
 export const BILL_ALERT_EMAIL_ENABLED = import.meta.env.VITE_BILL_ALERT_EMAIL_ENABLED === 'true'
+
+// Set on the protected PR preview that reads anonymous BallotWatch data.
+export const IS_PUBLIC_RECORD_PREVIEW = import.meta.env.VITE_BALLOTWATCH_READ_ONLY_PREVIEW === 'true'
