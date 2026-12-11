@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import PoliticianCard from './PoliticianCard'
+import RepresentativeAddressForm from './RepresentativeAddressForm'
 import SEO from './SEO'
 import { YourMessages } from './YouWrote'
 import { isAtLargeState } from '../../shared/atLargeStates.js'
@@ -7,8 +8,7 @@ import {
   getHouseRepForDistrict,
   getSenatorsForState,
   getCongressionalDistrict,
-  getDistrictsByState,
-  US_STATES
+  getDistrictsByState
 } from '../services/district'
 import {
   saveUserAddress,
@@ -162,84 +162,14 @@ function MyPolitician() {
         <p>Enter your address to find the three people who represent you in <span style={{ whiteSpace: 'nowrap' }}><Term id="congress">Congress</Term>:</span> one House representative for your area and two senators for your state.</p>
       </div>
 
-      <div className="address-card">
-        <form onSubmit={handleSubmit} className="address-form">
-          <div className="form-group full-width">
-            <label htmlFor="street">Street address</label>
-            <input
-              id="street"
-              name="street"
-              type="text"
-              value={formData.street}
-              onChange={handleChange}
-              placeholder="123 Main St"
-              className="form-input field"
-              autoComplete="address-line1"
-            />
-          </div>
-
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor="city">City</label>
-              <input
-                id="city"
-                name="city"
-                type="text"
-                value={formData.city}
-                onChange={handleChange}
-                placeholder="City"
-                className="form-input field"
-                autoComplete="address-level2"
-              />
-            </div>
-
-            <div className="form-group small">
-              <label htmlFor="state">State</label>
-              <select
-                id="state"
-                name="state"
-                value={formData.state}
-                onChange={handleChange}
-                className="form-input field"
-                autoComplete="address-level1"
-              >
-                <option value="">State</option>
-                {US_STATES.map(s => (
-                  <option key={s.abbr} value={s.abbr}>{s.abbr}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="form-group small">
-              <label htmlFor="zip">ZIP code</label>
-              <input
-                id="zip"
-                name="zip"
-                type="text"
-                value={formData.zip}
-                onChange={handleChange}
-                placeholder="12345"
-                className="form-input field"
-                maxLength={5}
-                autoComplete="postal-code"
-              />
-            </div>
-          </div>
-
-          {error && <div className="error-message">{error}</div>}
-
-          <div className="form-actions">
-            <button type="submit" className="btn-primary" disabled={isLoading || !formData.street.trim() || !formData.state}>
-              {isLoading ? 'Finding' : 'Find my reps'}
-            </button>
-            {hasSearched && (
-              <button type="button" className="btn-outline" onClick={handleReset}>
-                Clear
-              </button>
-            )}
-          </div>
-        </form>
-      </div>
+      <RepresentativeAddressForm
+        formData={formData}
+        isLoading={isLoading}
+        error={error}
+        onChange={handleChange}
+        onSubmit={handleSubmit}
+        onReset={hasSearched ? handleReset : undefined}
+      />
 
       {favorites.length > 0 && (
         <div className="favorites-section">

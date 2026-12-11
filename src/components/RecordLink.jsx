@@ -6,7 +6,7 @@ import { recordPath } from '../../shared/memberRecord.js'
 // several of these (a delegation, a grid) reads unambiguously to a screen
 // reader. Clicks stop here so a link inside a clickable card does not also
 // trigger the card.
-export default function RecordLink({ bioguideId, name, className = '' }) {
+export default function RecordLink({ bioguideId, name, className = '', onClick }) {
   const id = String(bioguideId || '').toUpperCase()
   if (!/^[A-Z]\d{6}$/.test(id)) return null
   return (
@@ -14,7 +14,10 @@ export default function RecordLink({ bioguideId, name, className = '' }) {
       className={`record-link${className ? ` ${className}` : ''}`}
       to={recordPath(id, name)}
       aria-label={name ? `Record in 60 seconds: ${name}` : undefined}
-      onClick={(e) => e.stopPropagation()}
+      onClick={event => {
+        event.stopPropagation()
+        onClick?.()
+      }}
     >
       Record in 60 seconds
     </Link>

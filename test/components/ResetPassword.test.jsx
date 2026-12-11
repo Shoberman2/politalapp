@@ -87,7 +87,7 @@ describe('ClosingCta', () => {
     for (const path of ['/about', '/how-it-works', '/this-week', '/government', '/politician/S001223', '/bill/119/hr/1', '/developers']) {
       expect(showsClosingCta(path), path).toBe(true)
     }
-    for (const path of ['/', '/auth', '/auth/reset', '/auth/callback', '/privacy', '/terms', '/bills', '/my-representative', '/compare', '/all']) {
+    for (const path of ['/', '/auth', '/auth/reset', '/auth/callback', '/privacy', '/terms', '/bills', '/my-representative', '/find-my-representative', '/compare', '/all']) {
       expect(showsClosingCta(path), path).toBe(false)
     }
   })
@@ -95,6 +95,6 @@ describe('ClosingCta', () => {
   it('renders the one primary action with the site-wide words', () => {
     render(<MemoryRouter initialEntries={['/about']}><ClosingCta /></MemoryRouter>)
     const link = screen.getByRole('link', { name: 'Find my reps' })
-    expect(link.getAttribute('href')).toBe('/auth?mode=signup&next=%2Fmy-representative')
+    expect(link.getAttribute('href')).toBe('/find-my-representative')
   })
 })

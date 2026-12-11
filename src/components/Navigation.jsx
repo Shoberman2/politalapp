@@ -3,12 +3,11 @@ import { Link, NavLink, useNavigate, useLocation } from 'react-router-dom'
 import AccountSheet from './AccountSheet'
 import { useAuth } from '../context/AuthContext'
 import { BRAND } from '../config/brand'
-import { DEFAULT_SIGNED_IN_PATH } from '../config/access'
-import { CTA_HREF, CTA_LABEL } from '../config/cta'
+import { DEFAULT_SIGNED_IN_PATH, GUEST_LOOKUP_PATH } from '../config/access'
+import { CTA_HREF, CTA_LABEL, REPRESENTATIVES_SIGNUP_HREF } from '../config/cta'
 import '../styles/Navigation.css'
 
-// The main row: three public pages. The personal app (your reps, the Bills
-// index and tools) sits behind "Find my reps". No members list, no offices
+// The main row: three public pages. No members list, no offices
 // page and no "This week" here: This week is public and shown on the landing
 // (founder, 2026-11-17).
 const NAV_LINKS = [
@@ -17,8 +16,6 @@ const NAV_LINKS = [
   { to: '/developers', label: 'For developers' },
 ]
 
-// "Find my reps" opens the create-account form; "Sign in" opens the sign-in form.
-const DEFAULT_CTA = CTA_HREF
 const isAuthPath = (pathname) => /^\/auth(?:\/|$)/i.test(pathname)
 // The sign-in page itself ('/auth' or '/auth/'), not /auth/callback or /auth/reset.
 const isAuthPage = (pathname) => /^\/auth\/?$/i.test(pathname)
@@ -40,7 +37,7 @@ function signInHref(location) {
 
 function ctaHref(location) {
   const next = authNext(location)
-  return next ? `/auth?mode=signup&next=${encodeURIComponent(next)}` : DEFAULT_CTA
+  return next ? `/auth?mode=signup&next=${encodeURIComponent(next)}` : CTA_HREF
 }
 
 function Navigation() {
@@ -53,6 +50,7 @@ function Navigation() {
 
   // The landing page is marketing: it never shows signed-in state.
   const signedIn = Boolean(user) && location.pathname !== '/'
+  const onGuestLookup = !user && location.pathname.replace(/\/$/, '').toLowerCase() === GUEST_LOOKUP_PATH
 
   useEffect(() => {
     setMenuOpen(false)
@@ -89,9 +87,11 @@ function Navigation() {
     try { await signOut() } catch { /* the session is cleared either way */ }
   }
 
-  const cta = signedIn
+  const cta = onGuestLookup
+    ? { to: { pathname: GUEST_LOOKUP_PATH, search: location.search, hash: '#street' }, label: CTA_LABEL }
+    : signedIn
     ? { to: DEFAULT_SIGNED_IN_PATH, label: CTA_LABEL }
-    : { to: ctaHref(location), label: CTA_LABEL }
+    : { to: user ? REPRESENTATIVES_SIGNUP_HREF : ctaHref(location), label: CTA_LABEL }
 
   const openAccount = () => {
     setMenuOpen(false)
@@ -125,7 +125,7 @@ function Navigation() {
             ))}
             <div className="topnav-foot">
               {accountLink('topnav-account-mobile')}
-              <Link className="btn-primary topnav-cta-mobile" to={cta.to}>{cta.label}</Link>
+              <Link className="btn-primary topnav-cta-mobile" to={cta.to} onClick={onGuestLookup ? () => setMenuOpen(false) : undefined}>{cta.label}</Link>
             </div>
           </nav>
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { HelmetProvider } from 'react-helmet-async'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 
 // The landing ZIP lookup names the members it can honestly name and links each
 // to their "record in 60 seconds" card. A ZIP alone names the House member
@@ -41,10 +41,20 @@ const memberList = () => waitFor(() => {
 const noMemberList = () => expect(document.querySelector('.lookup-result .lr-members')).toBeNull()
 
 function lookUp(zip) {
-  render(<HelmetProvider><MemoryRouter><Landing /></MemoryRouter></HelmetProvider>)
+  render(
+    <HelmetProvider><MemoryRouter><Routes>
+      <Route path="/" element={<Landing />} />
+      <Route path="/find-my-representative" element={<LookupHandoff />} />
+    </Routes></MemoryRouter></HelmetProvider>,
+  )
   const input = document.getElementById('zipInput-hero')
   fireEvent.change(input, { target: { value: zip } })
   fireEvent.submit(input.closest('form'))
+}
+
+function LookupHandoff() {
+  const location = useLocation()
+  return <output>{location.pathname} {location.state?.zipLookup?.zip}</output>
 }
 
 beforeEach(() => {
@@ -68,7 +78,7 @@ describe('Landing lookup: record links', () => {
     expect(within(list).getByRole('link', { name: 'Record in 60 seconds: Becca Balint' }).getAttribute('href')).toBe('/politician/B001318-becca-balint/record')
     expect(within(list).getByRole('link', { name: 'Record in 60 seconds: Peter Welch' }).getAttribute('href')).toBe('/politician/W000800-peter-welch/record')
     expect(screen.getByText('1 Representative and 2 Senators found.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'View profiles' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'View profiles' })).toBeNull()
   })
 
   it('districted state: shows only the senators and the add-your-address path, never a guessed House member', async () => {
@@ -84,7 +94,8 @@ describe('Landing lookup: record links', () => {
     expect(within(list).getAllByRole('link')).toHaveLength(2)
     expect(list.textContent).not.toMatch(/Representative/)
     expect(screen.getByText('2 Senators found.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Add your address' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Add your address' }))
+    expect(screen.getByRole('status').textContent).toBe('/find-my-representative 94110')
   })
 
   it('says so when member names cannot be loaded, and never invents rows', async () => {

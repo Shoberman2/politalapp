@@ -1,6 +1,6 @@
 import axios from 'axios'
 import { resolveMemberImageUrl } from '../utils/memberImage'
-import { isAtLargeState, normalizeCensusDistrict } from '../../shared/atLargeStates.js'
+import { DELEGATE_JURISDICTIONS, isAtLargeState, normalizeCensusDistrict } from '../../shared/atLargeStates.js'
 import { censusVintage } from '../../shared/censusVintage.js'
 
 import { CONGRESS_PROXY_BASE, installProxyPaths } from './apiProxy'
@@ -226,11 +226,12 @@ export const getRepresentativesByState = async (stateAbbr, district = null) => {
 }
 
 // Map state names to abbreviations
-const stateNameToAbbr = {}
-US_STATES.forEach(s => {
-  stateNameToAbbr[s.name.toLowerCase()] = s.abbr
-  stateNameToAbbr[s.abbr.toLowerCase()] = s.abbr
-})
+const stateNameToAbbr = {
+  ...Object.fromEntries([...US_STATES, ...DELEGATE_JURISDICTIONS].flatMap(({ name, abbr }) => [
+    [name.toLowerCase(), abbr], [abbr.toLowerCase(), abbr],
+  ])),
+  'u.s. virgin islands': 'VI',
+}
 
 // Helper to normalize state to abbreviation
 const normalizeState = (state) => {
