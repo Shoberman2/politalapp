@@ -17,8 +17,8 @@ export const STATIC_PAGES = {
   '/how-it-works': {
     title: 'How It Works',
     description: `How ${name} works: read your members' voting record, write to them yourself, and follow what they vote on next. Every fact links to its official source.`,
-    h1: 'Read The Record. Reach The People In It.',
-    lede: `${name} takes the official record of Congress, links every fact to its source, and puts it next to the people who represent you.`,
+    h1: 'How BallotWatch Works',
+    lede: 'Follow a bill from its text to your representative’s vote.',
     changefreq: 'monthly',
     priority: 0.8,
   },

@@ -110,7 +110,7 @@ function TermsPage() {
           <ul className="ip-bullets">
             <li>
               Without a key, use is limited to 60 requests per minute and 5,000 per day per IP address. A free key
-              raises the limit; paid plans carry the quotas shown on the <Link to="/developers">developer page</Link>.
+              raises the rate limit to 600 requests per minute. See the <Link to="/developers">developer page</Link>.
             </li>
             <li>Don’t share keys publicly or use multiple keys or addresses to get around limits.</li>
             <li>

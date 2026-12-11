@@ -28,15 +28,13 @@ beforeEach(() => {
 afterEach(() => { cleanup(); get.mockRestore() })
 
 describe('Landing ZIP lookup — invalid input', () => {
-  it('explains ZIP versus street address and makes no network call for a non-ZIP', () => {
+  it('requests five digits and makes no network call for a non-ZIP', () => {
     const { container } = render(<HelmetProvider><MemoryRouter><Landing /></MemoryRouter></HelmetProvider>)
     const form = container.querySelector('.hero .lookup-form')
     fireEvent.change(form.querySelector('input'), { target: { value: '123a' } })
     fireEvent.submit(form)
-    const result = container.querySelector('.hero .lookup-result')
-    expect(result.querySelector('.lr-district').textContent).toBe('· · ·')
-    expect(result.querySelector('.lr-body').textContent).toMatch('Enter a five-digit ZIP code to find your district.')
-    expect(result.querySelector('small').textContent).toBe('A ZIP code finds your state and senators. A street address finds your House district.')
+    expect(container.querySelector('.hero [role="alert"]').textContent).toBe('Enter a five-digit ZIP code.')
+    expect(form.querySelector('input').getAttribute('aria-invalid')).toBe('true')
     expect(get).not.toHaveBeenCalled()
   })
 })

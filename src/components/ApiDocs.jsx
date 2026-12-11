@@ -269,7 +269,7 @@ function ApiDocs() {
               on every read endpoint and go in the Authorization header:
             </p>
             <pre className="api-docs-code">Authorization: Bearer bw_live_your_key_here</pre>
-            <p>Claim a free key or a paid plan at <a href="/developers/keys">/developers/keys</a>.</p>
+            <p>Claim a free key at <a href="/developers/keys">/developers/keys</a>.</p>
 
             <h3>Open Data</h3>
             <p>
@@ -282,14 +282,11 @@ function ApiDocs() {
             <h3>Rate Limits</h3>
             <div className="api-docs-table-wrap"><table className="api-docs-params-table">
               <thead>
-                <tr><th>Access</th><th>Limit</th><th>Price</th></tr>
+                <tr><th>Access</th><th>Limit</th></tr>
               </thead>
               <tbody>
-                <tr><td>No key</td><td>60 per minute, 5,000 per day, per IP</td><td>Free</td></tr>
-                <tr><td>Free key</td><td>600 per minute, no monthly cap</td><td>Free</td></tr>
-                <tr><td>Starter</td><td>10,000 requests per month</td><td>$50/mo</td></tr>
-                <tr><td>Pro</td><td>100,000 requests per month</td><td>$200/mo</td></tr>
-                <tr><td>Enterprise</td><td>Unlimited</td><td>$500/mo</td></tr>
+                <tr><td>No key</td><td>60 per minute, 5,000 per day, per IP</td></tr>
+                <tr><td>Free key</td><td>600 per minute, no monthly cap</td></tr>
               </tbody>
             </table></div>
             <p>

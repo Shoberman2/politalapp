@@ -278,15 +278,11 @@ function ApiKeyManager() {
         <div className="api-keys-subscribe-prompt">
           <h3>Activate your keys</h3>
           <p>
-            GET requests need no key at all (60 per minute per IP). A free key raises that to
-            600 per minute, no payment required. Paid plans add monthly volume and support.
+            A free key raises your limit from 60 to 600 requests per minute.
           </p>
           <div className="api-keys-activate-actions">
             <button className="btn-outline" onClick={claimFreeKey} disabled={claiming}>
               {claiming ? 'Activating…' : 'Get a free key'}
-            </button>
-            <button className="btn-secondary" onClick={() => navigate('/developers#pricing')}>
-              View paid plans
             </button>
           </div>
         </div>

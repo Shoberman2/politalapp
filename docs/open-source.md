@@ -30,13 +30,11 @@ useful to people who want to build on it.
 - Service-role ETL credentials.
 - Stripe billing and subscription state.
 - OpenAI-backed explanation generation.
-- Paid API keys for higher volume.
+- Free API keys for higher request limits.
 
 The open-source repo should let someone inspect, run, and extend the project.
-The hosted API is free to read: GET requests need no key (60 per minute and
-5,000 per day per IP), and a free key raises that to 600 per minute. Paid keys
-keep a monthly quota. The hosted API exists for freshness, uptime, higher
-volume, support, and managed infrastructure.
+The hosted API is free to read. Without a key each IP can make 60 GET requests
+per minute and 5,000 per day. A free key raises the rate to 600 per minute.
 
 ## Who It Helps
 

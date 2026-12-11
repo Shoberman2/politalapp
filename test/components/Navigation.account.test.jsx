@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 
 // The masthead lists public pages only. Signed out: a "Sign in" text link that
-// returns to the current page, and "Find my reps" opens public lookup.
+// returns to the current page, and "Find my reps" opens signup.
 // Signed in: "Account" opens a sheet (appearance, sign out) and the CTA
 // keeps its words. The landing page never shows signed-in state.
 
@@ -39,7 +39,7 @@ const accountLinks = (c) => [...c.querySelectorAll('.nav-account, .topnav-accoun
 const cta = (c) => c.querySelector('.topbar-right a.btn-primary')
 
 describe('Navigation', () => {
-  it('signed out: Sign in returns to the current page and Find my reps opens guest lookup', () => {
+  it('signed out: Sign in returns to the current page and Find my reps opens signup', () => {
     const { container } = renderAt('/vote/119/house/2/295?x=1')
     const links = accountLinks(container)
     expect(links).toHaveLength(2)   // desktop + mobile menu
@@ -48,7 +48,7 @@ describe('Navigation', () => {
       expect(a.getAttribute('href')).toBe(`/auth?next=${encodeURIComponent('/vote/119/house/2/295?x=1')}`)
     })
     expect(cta(container).textContent).toBe('Find my reps')
-    expect(cta(container).getAttribute('href')).toBe('/find-my-representative')
+    expect(cta(container).getAttribute('href')).toBe('/auth?mode=signup&next=%2Fmy-representative')
   })
 
   it('on /auth itself, Sign in and the CTA keep the current ?next=', () => {
@@ -58,12 +58,13 @@ describe('Navigation', () => {
     cleanup()
     const plain = renderAt('/auth').container
     accountLinks(plain).forEach((a) => expect(a.getAttribute('href')).toBe('/auth'))
-    expect(cta(plain).getAttribute('href')).toBe('/find-my-representative')
+    expect(cta(plain).getAttribute('href')).toBe('/auth?mode=signup&next=%2Fmy-representative')
   })
 
-  it('keeps the pilot invite when the CTA focuses the guest lookup form', () => {
-    const { container } = renderAt('/find-my-representative?joinPilot=2027-01-11')
-    expect(cta(container).getAttribute('href')).toBe('/find-my-representative?joinPilot=2027-01-11#street')
+  it('keeps the invite as the signup return path', () => {
+    const next = encodeURIComponent('/find-my-representative?joinPilot=2027-01-11')
+    const { container } = renderAt('/auth?next=' + next)
+    expect(cta(container).getAttribute('href')).toBe('/auth?mode=signup&next=' + next)
   })
 
   it('signed in: Account opens a sheet with appearance and sign out; the CTA keeps its words', async () => {

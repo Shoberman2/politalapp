@@ -192,8 +192,8 @@ export function thisWeekMarkdown(data) {
 export const DEVELOPERS_PATH = '/developers'
 export const DEVELOPERS_TITLE = `For Developers: API, MCP Server and Open Data | ${name}`
 export const DEVELOPERS_DESCRIPTION = 'Build on the congressional record: a free JSON API with no key needed to read, an MCP server for Claude, ChatGPT and other AI assistants, and bulk open data.'
-const DEVELOPERS_H1 = 'Build On Source-Linked Congressional Data'
-const DEVELOPERS_LEDE = 'Every GET endpoint is open without a key. Read the OpenAPI contract, or point an agent at /llms.txt or the MCP server.'
+const DEVELOPERS_H1 = 'Build With Congressional Data'
+const DEVELOPERS_LEDE = 'Read the public API without a key or download the full record.'
 const API_BASE = `${SITE}/api/v1`
 const MCP_URL = `${SITE}/mcp`
 
@@ -209,7 +209,7 @@ const ENDPOINTS = [
 const MCP_TEXT = 'Connect Claude, ChatGPT or any MCP client and ask how your representative voted. Every answer cites the official record. No key and no account are needed: add the server address below as a custom connector.'
 const JSON_TEXT = 'Sixty requests a minute and five thousand a day per IP, no signup. Every response carries data_updated_at and the official source URL. Member, bill, and roll-call pages also answer Accept: text/markdown.'
 const OPEN_DATA_TEXT = `${name} publishes every member, bill, roll call and vote as daily CC0 bulk files, plus schema samples and an OpenAPI spec, so civic hackers, classrooms, and newsrooms can build without a plan.`
-const KEY_TEXT = 'A free key raises the limit from 60 requests a minute to 600. Paid plans add monthly volume and support.'
+const KEY_TEXT = 'A free key raises the limit from 60 requests a minute to 600.'
 
 export function developersMeta() {
   return { title: DEVELOPERS_TITLE, description: DEVELOPERS_DESCRIPTION, canonical: `${SITE}${DEVELOPERS_PATH}` }
@@ -220,11 +220,11 @@ export function renderDevelopersBody() {
   return chrome(`<div class="bw dev-portal">
   <section class="dev-hero">
     <h1>${e(DEVELOPERS_H1)}</h1>
-    <p class="dev-hero-subtitle">Every GET endpoint is open without a key. Read the <a href="/openapi.yaml">OpenAPI contract</a>, or point an agent at <a href="/llms.txt"><code>/llms.txt</code></a> or the MCP server.</p>
+    <p class="dev-hero-subtitle">${e(DEVELOPERS_LEDE)}</p>
     <p><a href="/developers/docs">Read the docs</a> · <a href="/open">Explore open data</a> · <a href="/developers/keys">Get a free API key</a></p>
   </section>
   <section class="dev-endpoints">
-    <h2>What You Can Build</h2>
+    <h2>Explore the Endpoints</h2>
     <p>The JSON API base URL is <code>${e(API_BASE)}</code>.</p>
     <ul>${endpoints}</ul>
   </section>
@@ -245,7 +245,7 @@ export function renderDevelopersBody() {
     <p>${e(OPEN_DATA_TEXT)}</p>
     <p><a href="/open#download">Full record downloads (CC0)</a> · <a href="/data/full/manifest.json">Open-data manifest</a> · <a href="/data/datapackage.json">Sample Data Package metadata</a></p>
   </section>
-  <section class="dev-pricing" id="pricing">
+  <section id="api-keys">
     <h2>API Keys</h2>
     <p>${e(KEY_TEXT)} <a href="/developers/keys">Get a free key</a></p>
   </section>

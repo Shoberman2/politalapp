@@ -250,3 +250,21 @@
 @media (max-width: 640px) {
   .info-page .gl-entry { grid-template-columns: minmax(0, 1fr); }
 }
+
+.how-page .how-reader { margin: 0 auto; padding: 0 20px; text-align: center; }
+.how-page .how-reader > a { margin-top: 18px; }
+.how-page .how-vote {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: clamp(28px, 6vw, 80px);
+  max-width: var(--maxw);
+  margin: auto;
+  padding: var(--section-y) 24px calc(var(--section-y) / 2);
+}
+.how-page .how-vote img { width: 100%; border-radius: var(--r-card); }
+.how-page .how-vote h2 { text-align: left; margin: 0; }
+.how-page .how-vote p { margin: 18px 0; }
+@media (max-width: 760px) {
+  .how-page .how-vote { grid-template-columns: 1fr; padding-inline: 20px; }
+}

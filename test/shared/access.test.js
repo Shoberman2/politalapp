@@ -10,7 +10,7 @@ describe('account gate list', () => {
 
   it('gates the app surfaces: my reps, the Bills index and tools', () => {
     for (const p of [
-      '/my-representative', '/bills', '/bills/', '/map', '/shutdown-tracker', '/compare', '/ai-congress',
+      '/find-my-representative', '/my-representative', '/bills', '/bills/', '/map', '/shutdown-tracker', '/compare', '/ai-congress',
       '/ai-congress/abc', '/committee/HSAG', '/briefings', '/alerts',
     ]) expect(isGatedPath(p), p).toBe(true)
   })

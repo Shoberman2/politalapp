@@ -1,39 +1,22 @@
-import { ordinalCongress } from '../../shared/memberRecord.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { useAuth } from '../context/AuthContext'
-import { getDistrictFromAddress, US_STATES } from '../services/district'
+import { Link } from 'react-router-dom'
+import LookupStudy from './LookupStudy'
+import ZipLookup from './ZipLookup'
+import { LookupBand } from './ClosingCta'
+import BillReader from './BillReader'
 import { getFeaturedMembers, getTrendingBills } from '../services/congress'
-import { getRecentFloorVotes, pickHeadlineVote, rollCallHref, hasSomethingToShow, getPartyBreaks } from '../services/floorVotes'
+import { getRecentFloorVotes, pickHeadlineVote, rollCallHref, hasSomethingToShow } from '../services/floorVotes'
 import { getMemberRecord } from '../services/memberRecord'
-import { saveUserAddress } from '../services/userService'
-import { GUEST_LOOKUP_PATH } from '../config/access'
-import { recordPilotMatch, recordPilotRecordClick, recordPilotStart } from '../services/lookupPilot'
-import { findMembersForDistrict } from '../services/myMembers'
-import { displayName } from '../utils/tellYourRepDraft'
-import RecordLink from './RecordLink'
 import Term from './Term'
 import GovernmentLadder from './GovernmentLadder'
-import ThisWeekOnFloor from './ThisWeekOnFloor'
 import SEO from './SEO'
-import { BRAND } from '../config/brand'
 import { LANDING_FAQ as FAQ } from '../data/landingFaq'
 import { CIVICS_PRIMER } from '../data/civicsPrimer'
 import { HOME_TITLE, HOME_DESCRIPTION, HOME_H1, HOME_FEATURES, homeJsonLdGraph } from '../data/homeSeo'
-import { isAtLargeState } from '../../shared/atLargeStates.js'
 import { recordPath } from '../../shared/memberRecord.js'
-import { memberPath } from '../../shared/memberSlug.js'
-import { breakSeat, PARTY_BREAKS_SHOWN } from '../../shared/partyBreaks.js'
 import '../styles/Landing.css'
 
-const BILL_TYPE_LABELS = {
-  HR: 'H.R.', S: 'S.', HRES: 'H.Res.', SRES: 'S.Res.',
-  HJRES: 'H.J.Res.', SJRES: 'S.J.Res.', HCONRES: 'H.Con.Res.', SCONRES: 'S.Con.Res.',
-}
-
 const truncate = (str, max) => (str && str.length > max ? `${str.slice(0, max - 1).trimEnd()}…` : str || '')
-
-const stateName = (abbr) => US_STATES.find((s) => s.abbr === abbr)?.name || abbr
 
 // Map a derived result string to a color intent for the result word.
 function resultKindOf(result) {
@@ -134,15 +117,6 @@ function voteSubject(v, max = 110) {
 }
 
 function Landing() {
-  const navigate = useNavigate()
-  const { user } = useAuth()
-  const [zip, setZip] = useState('')
-  const [lookup, setLookup] = useState(null)
-  // Which of the two lookup forms was submitted, so the result renders next to
-  // the field the reader actually used instead of somewhere off-screen.
-  const [lookupPlace, setLookupPlace] = useState('hero')
-  // Guards the member fetch against a newer lookup finishing first.
-  const lookupSeq = useRef(0)
   // The recorded votes; the headline vote is picked from these with
   // pickHeadlineVote.
   const [floorVotes, setFloorVotes] = useState([])
@@ -157,16 +131,23 @@ function Landing() {
   const [tickerCopyCount, setTickerCopyCount] = useState(2)
   const tickerViewportRef = useRef(null)
   const tickerGroupRef = useRef(null)
-  const [featuredMembers, setFeaturedMembers] = useState([])
   const [featuredBill, setFeaturedBill] = useState(null)
+  const [featuredMembers, setFeaturedMembers] = useState([])
   const [featuredRecord, setFeaturedRecord] = useState(null)
   // Failures end the skeletons: a mock shows a one-line fallback instead of
   // loading forever.
   const [membersFailed, setMembersFailed] = useState(false)
   const [recordFailed, setRecordFailed] = useState(false)
-  const [billFailed, setBillFailed] = useState(false)
 
-  // Real members for the "Find who represents you" illustration: actual names
+  // The extra record examples fetch a current bill only when requested.
+  async function loadBill(event) {
+    if (!event.currentTarget.open || featuredBill) return
+    const bills = await getTrendingBills().catch(() => [])
+    const current = bills?.find(bill => bill.congress && bill.type && bill.number)
+    if (current) setFeaturedBill(current)
+  }
+
+  // Real members for the expandable record examples: actual names
   // and headshots instead of blank placeholders. Best-effort; the mock shows
   // a skeleton while this resolves and a one-line fallback if it fails.
   useEffect(() => {
@@ -198,21 +179,6 @@ function Landing() {
     return () => { cancelled = true }
   }, [recordMemberId])
 
-  // A real current bill (with a plain-English blurb from its CRS summary) for
-  // the plain-English bills feature.
-  useEffect(() => {
-    let cancelled = false
-    getTrendingBills()
-      .then((bills) => {
-        if (cancelled) return
-        if (bills?.length) setFeaturedBill(bills[0])
-        else setBillFailed(true)
-      })
-      .catch(() => { if (!cancelled) setBillFailed(true) })
-    return () => { cancelled = true }
-  }, [])
-
-
   // The latest recorded votes, for the ticker and the mocks built on the
   // headline vote. Real data only: an empty or failed query shows the one-line
   // fallback, never invented votes.
@@ -234,158 +200,6 @@ function Landing() {
     })()
     return () => { cancelled = true }
   }, [])
-
-  // The latest recorded vote with a sane tally (the server homepage's headline
-  // vote too) and the members who voted against their party on it. Real rows
-  // only; the line is left out when nobody did or the read failed.
-  const latestVote = floorVotes.find((v) => v.yea != null && v.nay != null && rollCallHref(v.id)) || null
-  const latestVoteId = latestVote?.id || null
-  const [partyBreaks, setPartyBreaks] = useState(null)
-  useEffect(() => {
-    if (!latestVoteId) return undefined
-    let cancelled = false
-    getPartyBreaks(latestVoteId).then((list) => {
-      if (!cancelled) setPartyBreaks(list?.length ? { id: latestVoteId, list } : null)
-    })
-    return () => { cancelled = true }
-  }, [latestVoteId])
-  const shownBreaks = partyBreaks && partyBreaks.id === latestVoteId ? partyBreaks.list : null
-
-  const handleLookup = async (e, place) => {
-    e.preventDefault()
-    setLookupPlace(place)
-    const seq = ++lookupSeq.current
-    const value = zip.trim()
-    if (!/^\d{5}$/.test(value)) {
-      setLookup({
-        code: '· · ·',
-        body: 'Enter a five-digit ZIP code to find your district.',
-        sub: 'A ZIP code finds your state and senators. A street address finds your House district.',
-      })
-      return
-    }
-
-    recordPilotStart()
-    setLookup({ code: value, body: 'Matching your ZIP to a district…', sub: '' })
-    const info = await getDistrictFromAddress(value)
-    if (seq !== lookupSeq.current) return
-
-    if (!info?.state) {
-      setLookup({
-        code: '· · ·',
-        body: `We couldn't match ZIP ${value} to a state.`,
-        sub: 'Check the ZIP code or try the full address form.',
-      })
-      return
-    }
-
-    const address = { street: '', city: info.city || '', state: info.state, zip: value }
-    // Only an at-large state's ZIP pins down the House seat. Montana and every
-    // other multi-district state need a street address (shared/atLargeStates.js),
-    // so there only the senators are named.
-    const houseKnown = info.district != null && isAtLargeState(info.state)
-    const base = houseKnown
-      ? {
-        code: `${info.state}-AL`,
-        body: '1 Representative and 2 Senators found.',
-        sub: `${stateName(info.state)} at-large district. Voting records and finance with sources.`,
-      }
-      : {
-        code: info.state,
-        body: '2 Senators found.',
-        sub: `${stateName(info.state)} elects its House members by district. Add your street address for an exact match.`,
-      }
-    setLookup({ ...base, address, houseKnown, members: null, membersStatus: 'loading' })
-
-    let members = []
-    let membersStatus = 'done'
-    try {
-      members = await findMembersForDistrict(info.state, houseKnown ? info.district : null)
-    } catch {
-      membersStatus = 'error'
-    }
-    if (seq !== lookupSeq.current) return
-    const house = members.filter((m) => m.chamber === 'house').length
-    const senators = members.filter((m) => m.chamber === 'senate').length
-    if (house || senators) recordPilotMatch(house ? 'house' : 'senate')
-    const parts = [
-      house ? `${house} Representative${house === 1 ? '' : 's'}` : null,
-      senators ? `${senators} Senator${senators === 1 ? '' : 's'}` : null,
-    ].filter(Boolean)
-    setLookup({
-      ...base,
-      // Say what was actually found, not what a state usually has.
-      body: membersStatus === 'done' ? (parts.length ? `${parts.join(' and ')} found.` : `No ${houseKnown ? 'members' : 'senators'} found for ${stateName(info.state)}.`) : base.body,
-      address,
-      houseKnown,
-      members,
-      membersStatus,
-    })
-  }
-
-  const handleViewProfiles = () => {
-    if (user) {
-      if (lookup?.address) saveUserAddress(lookup.address)
-      navigate('/my-representative')
-    } else {
-      navigate(GUEST_LOOKUP_PATH, { state: { zipLookup: lookup?.address } })
-    }
-  }
-
-  // The one primary action, rendered at both the top of the page and the
-  // bottom. The closing section runs the real lookup rather than bouncing the
-  // reader back up to the top. The privacy line is printed once, in the hero.
-  const renderLookup = (place) => (
-    <>
-      <form className="lookup-form" onSubmit={(e) => handleLookup(e, place)}>
-        <label htmlFor={`zipInput-${place}`} className="visually-hidden">ZIP code</label>
-        <input
-          id={`zipInput-${place}`}
-          type="text"
-          inputMode="numeric"
-          maxLength={5}
-          placeholder="Enter your ZIP code"
-          autoComplete="postal-code"
-          value={zip}
-          onChange={(e) => setZip(e.target.value)}
-        />
-        <button type="submit" className="btn-primary" aria-label="Find my representatives">
-          Find my reps
-        </button>
-      </form>
-
-      {lookup && lookupPlace === place && (
-        <div className="lookup-result" role="status">
-          <span className="lr-district">{lookup.code}</span>
-          <span className="lr-body">
-            {lookup.body}
-            {lookup.sub && <small>{lookup.sub}</small>}
-          </span>
-          {lookup.address && (user || !lookup.houseKnown) && (
-            <button type="button" className="lr-go btn-text" onClick={handleViewProfiles}>
-              {lookup.houseKnown ? 'View profiles' : 'Add your address'}
-            </button>
-          )}
-          {!user && lookup.membersStatus === 'error' && lookup.houseKnown && (
-            <button type="button" className="lr-go btn-text" onClick={handleViewProfiles}>Try an address</button>
-          )}
-          {lookup.membersStatus === 'loading' && <p className="lr-note">Finding the members by name…</p>}
-          {lookup.membersStatus === 'error' && <p className="lr-note">Member names could not be loaded right now.</p>}
-          {lookup.members?.length > 0 && (
-            <ul className="lr-members">
-              {lookup.members.map((m) => (
-                <li key={m.bioguideId}>
-                  <span className="lr-m-name">{displayName(m.name)}</span>
-                  <span className="lr-m-seat">{m.chamber === 'senate' ? 'Senator' : 'Representative'}</span>
-                  <RecordLink bioguideId={m.bioguideId} name={displayName(m.name)} className="lr-m-record" onClick={recordPilotRecordClick} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-    </>
-  )
 
   // The find feature's illustration, built from real members, with a skeleton fallback.
   const repsRows = featuredMembers.length ? featuredMembers : membersFailed ? [] : [null, null, null]
@@ -427,27 +241,6 @@ function Landing() {
           </div>
         )
       })}
-    </div>
-  )
-
-  // The bills feature's illustration, built from a real current bill.
-  const billLabel = (b) => `${BILL_TYPE_LABELS[(b.type || '').toUpperCase()] || (b.type || '').toUpperCase()} ${b.number}`
-  const billVisual = (
-    <div className="mock mock-explain">
-      <div className="mk-billhead">
-        {featuredBill
-          ? <span className="mk-billnum">{billLabel(featuredBill)}</span>
-          : !billFailed && <span className="mk-skel" style={{ width: 72, maxWidth: 'none' }} />}
-        <span className="mk-billcongress">{featuredBill?.congress ? `${ordinalCongress(featuredBill.congress)} Congress` : ''}</span>
-      </div>
-      <p className="mk-billtitle">{featuredBill ? (featuredBill.headline || featuredBill.title) : billFailed ? 'A current bill could not be loaded right now.' : 'Loading a current bill…'}</p>
-      {!billFailed && (
-        <div className="mk-annot">
-          <span className="mk-annot-tag">From the official summary</span>
-          <p>{featuredBill ? truncate(featuredBill.whyItMatters || featuredBill.summary || featuredBill.latestAction?.text || '', 175) : ''}</p>
-        </div>
-      )}
-      {featuredBill && <span className="mk-src">Source · Congress.gov</span>}
     </div>
   )
 
@@ -631,17 +424,28 @@ function Landing() {
   // Headlines and copy come from src/data/homeSeo.js, the same text the
   // server-rendered homepage gives crawlers and AI answer engines.
   const VISUALS = {
-    find: repsVisual, bills: billVisual, votes: recordVisual, write: writeVisual,
+    find: <img src="/gov/primer-reps.jpg" alt="The House chamber" loading="lazy" />,
+    bills: <BillReader />,
+    votes: recordVisual,
+    write: writeVisual,
   }
   const LINK_OVERRIDES = {
     votes: { to: recordHref, label: 'See a record' },
     write: { to: writeHref, label: 'Write about the latest vote' },
   }
-  const FEATURES = HOME_FEATURES.map((f) => ({
-    ...f,
-    link: LINK_OVERRIDES[f.id] || { to: f.href, label: f.label },
-    visual: VISUALS[f.id],
-  }))
+  function renderFeature(feature) {
+    const link = LINK_OVERRIDES[feature.id] || { to: feature.href, label: feature.label }
+    return (
+      <article className={`feature feature-${feature.id}`} key={feature.id}>
+        <div className="feature-text">
+          <h2>{feature.title}</h2>
+          <p>{feature.body}</p>
+          <Link className="btn-text feature-link" to={link.to}>{link.label}</Link>
+        </div>
+        <div className="feature-visual">{VISUALS[feature.id]}</div>
+      </article>
+    )
+  }
 
   return (
     <div className="bw landing">
@@ -651,9 +455,10 @@ function Landing() {
       <section className="hero">
         <div className="hero-inner">
           <h1 className="hero-title">{HOME_H1}</h1>
-          <p className="hero-mission">{BRAND.mission}</p>
+          <p className="hero-mission">Enter your ZIP code to get started.</p>
 
-          {renderLookup('hero')}
+          <ZipLookup place="hero" />
+          <LookupStudy />
         </div>
 
         {/* The latest recorded votes as a news ticker that rolls left (the only
@@ -711,68 +516,62 @@ function Landing() {
         </div>
       </section>
 
-      {/* ===== THIS WEEK: the House schedule beside the latest recorded votes.
-          The full list is public at /this-week (founder, 2026-11-17). ===== */}
-      <section className="week" aria-labelledby="week-title">
-        <div className="week-inner">
-          <h2 id="week-title">This Week On The Floor</h2>
-          <ThisWeekOnFloor limit={4} showHeader={false} />
-          {shownBreaks && (
-            <p className="week-breaks">
-              On the latest vote,{' '}
-              <Link to={rollCallHref(latestVote.id)}>{latestVote.chamber} roll call {latestVote.number}</Link>,
-              voted against their party:{' '}
-              {shownBreaks.slice(0, PARTY_BREAKS_SHOWN).map((m, i) => (
-                <span key={m.id}>
-                  {i > 0 ? ', ' : ''}
-                  <Link to={memberPath(m.id, m.name)}>{m.name}</Link> ({breakSeat(m)})
-                </span>
-              ))}
-              {shownBreaks.length > PARTY_BREAKS_SHOWN ? `, and ${shownBreaks.length - PARTY_BREAKS_SHOWN} more` : ''}
-            </p>
-          )}
-          <Link className="btn-text week-link" to="/this-week">See the full week</Link>
-        </div>
-      </section>
-
       {/* ===== FEATURES: one idea per section, a simple real-data image each ===== */}
       <section className="features">
-        {FEATURES.map((f) => (
-          <article className={`feature feature-${f.id}`} key={f.id}>
+        {HOME_FEATURES.slice(0, 2).map(renderFeature)}
+      </section>
+
+      <details className="more-records" onToggle={loadBill}>
+        <summary>Explore votes and representatives</summary>
+        <div className="features">
+          <div className="feature">
             <div className="feature-text">
-              <h2>{f.title}</h2>
-              <p>{f.body}</p>
-              <Link className="btn-text feature-link" to={f.link.to}>{f.link.label}</Link>
+              <h2>Members of Congress</h2>
+              <Link className="btn-text feature-link" to="/members">Browse members</Link>
             </div>
-            <div className="feature-visual">{f.visual}</div>
-          </article>
-        ))}
-      </section>
-
-      <GovernmentLadder />
-
-      {/* ===== PRIMER: five facts, each beside a real photograph ===== */}
-      <section className="primer" aria-labelledby="primer-title">
-        <div className="primer-inner">
-          <h2 id="primer-title">New To Congress? Start Here.</h2>
-          <p className="primer-lede">Five facts that make every vote and bill on this site make sense.</p>
-          <ul className="primer-list">
-            {CIVICS_PRIMER.map((p) => (
-              <li key={p.title}>
-                <img src={p.image} alt={p.alt} width="1600" height="1000" loading="lazy" decoding="async" />
-                <h3><Term id={p.term}>{p.title}</Term></h3>
-                <p>{p.body}</p>
-              </li>
-            ))}
-          </ul>
-          <Link className="btn-text primer-link" to="/glossary">Open the glossary</Link>
+            <div className="feature-visual">{repsVisual}</div>
+          </div>
+          {featuredBill && (
+            <div className="feature">
+              <div className="feature-text">
+                <h2>In Congress</h2>
+                <Link className="btn-text feature-link"
+                  to={`/bill/${featuredBill.congress}/${featuredBill.type.toLowerCase()}/${featuredBill.number}`}>
+                  {featuredBill.headline || featuredBill.title}
+                </Link>
+              </div>
+              <p>{featuredBill.whyItMatters || featuredBill.summary || featuredBill.latestAction?.text}</p>
+            </div>
+          )}
+          {HOME_FEATURES.slice(2).map(renderFeature)}
         </div>
-      </section>
+      </details>
+      <details className="more-records">
+        <summary>How government works</summary>
+        <GovernmentLadder />
+
+        {/* ===== PRIMER: five facts, each beside a real photograph ===== */}
+        <section className="primer" aria-labelledby="primer-title">
+          <div className="primer-inner">
+            <h2 id="primer-title">New To Congress? Start Here.</h2>
+            <ul className="primer-list">
+              {CIVICS_PRIMER.map((p) => (
+                <li key={p.title}>
+                  <img src={p.image} alt={p.alt} width="1600" height="1000" loading="lazy" decoding="async" />
+                  <h3><Term id={p.term}>{p.title}</Term></h3>
+                  <p>{p.body}</p>
+                </li>
+              ))}
+            </ul>
+            <Link className="btn-text primer-link" to="/glossary">Open the glossary</Link>
+          </div>
+        </section>
+      </details>
 
       {/* ===== FAQ: one question open at a time ===== */}
       <section className="faq" aria-labelledby="faq-title">
         <div className="faq-inner">
-          <h2 id="faq-title">Questions, Answered</h2>
+          <h2 id="faq-title">Common Questions</h2>
           <div className="faq-list">
             {FAQ.map((item) => (
               <details key={item.q} className="faq-item" name="landing-faq">
@@ -784,13 +583,7 @@ function Landing() {
         </div>
       </section>
 
-      {/* ===== FINALE ===== */}
-      <section className="finale">
-        <div className="finale-inner">
-          <h2>Start With Your ZIP Code</h2>
-          {renderLookup('finale')}
-        </div>
-      </section>
+      <LookupBand />
     </div>
   )
 }

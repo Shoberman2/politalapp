@@ -212,6 +212,13 @@ function DepartmentSheet({ dept, onClose }) {
 
 function GovernmentPage() {
   const { hash } = useLocation()
+  const [query, setQuery] = useState('')
+  const term = query.trim().toLowerCase()
+  const departments = DEPARTMENTS.filter(dept => {
+    const agencies = DEPARTMENT_DETAIL[dept.id]?.components || []
+    return [dept.name, dept.short, dept.headName, ...agencies.map(agency => agency.name)]
+      .some(value => value?.toLowerCase().includes(term))
+  })
   const [openId, setOpenId] = useState(null)
   const openerRef = useRef(null)
   const open = DEPARTMENTS.find((d) => d.id === openId) || null
@@ -241,12 +248,12 @@ function GovernmentPage() {
       <section aria-labelledby="gov-depts-title">
         <div className="gov-wide">
           <h2 id="gov-depts-title">The 15 Departments</h2>
-          <p className="gov-sub">
-            Each one is a real building in or near Washington, with one person in charge. Pick a building
-            to see who runs it and what it does.
-          </p>
+          <input type="search" className="field gov-search" value={query}
+            placeholder="Search departments and agencies" aria-label="Search departments and agencies"
+            onChange={event => setQuery(event.target.value)} />
+          {departments.length === 0 && <p role="status" className="gov-sub">No matches. Try another name.</p>}
           <ul className="gov-depts">
-            {DEPARTMENTS.map((d) => (
+            {departments.map((d) => (
               <li key={d.id}>
                 <button
                   type="button"
@@ -260,7 +267,7 @@ function GovernmentPage() {
                   <span className="gov-dept-name">{d.short}</span>
                   <span className="gov-dept-head">{leaderLine(d)}</span>
                   {DEPARTMENT_DETAIL[d.id]?.components?.length > 0 && (
-                    <span className="gov-dept-count">{DEPARTMENT_DETAIL[d.id].components.length} agencies inside, explained</span>
+                    <span className="gov-dept-count">{DEPARTMENT_DETAIL[d.id].components.length} agencies</span>
                   )}
                 </button>
               </li>
@@ -274,8 +281,7 @@ function GovernmentPage() {
           <div className="ip-inner">
             <h2 id="gov-workers-title">The Two Million Workers</h2>
             <p>
-              Under the people the President appoints are the career staff who do the daily work
-              and stay when the President changes.
+              Most federal employees keep their jobs when presidents change.
             </p>
             <ul className="gov-workers gov-more">
               {WORKFORCE_FACTS.map((f) => (
@@ -294,7 +300,7 @@ function GovernmentPage() {
 
       <section aria-labelledby="gov-congress-title">
         <div className="ip-inner">
-          <h2 id="gov-congress-title">Where Congress Comes In</h2>
+          <h2 id="gov-congress-title">How Congress Oversees Agencies</h2>
           <ul className="gov-checks">
             {CONGRESS_CHECKS.map((c) => (
               <li key={c.title}>
@@ -309,7 +315,7 @@ function GovernmentPage() {
 
       <section aria-labelledby="gov-indies-title">
         <div className="ip-inner">
-          <h2 id="gov-indies-title">Outside The Departments</h2>
+          <h2 id="gov-indies-title">Independent Agencies</h2>
           <p>
             Some agencies answer to the President or to Congress without sitting inside any department.
           </p>
@@ -323,9 +329,7 @@ function GovernmentPage() {
             ))}
           </ul>
           <p className="gov-asof">
-            Department heads checked on {longDate(GOV_AS_OF)}; the agencies inside them
-            on {longDate(GOV_DEEP_AS_OF)}. People change jobs: each department’s sheet links to the
-            official page we checked. Sources:{' '}
+            Department heads checked on {longDate(GOV_AS_OF)}. Agencies checked on {longDate(GOV_DEEP_AS_OF)}.{' '}
             {GOV_SOURCES.map((s, i) => (
               <span key={s.url}>
                 {i > 0 && ' · '}

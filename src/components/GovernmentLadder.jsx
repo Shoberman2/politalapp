@@ -75,8 +75,7 @@ function GovernmentLadder({ linkTo = '/government', linkLabel = 'Meet the 15 dep
       <div className="gov-ladder-inner">
         <Heading id="gov-ladder-title" className="gov-ladder-title">Who Runs The Government</Heading>
         <p className="gov-ladder-lede">
-          Congress writes the laws. The executive branch carries them out, from one person at the top to
-          millions of workers at the bottom.
+          Congress writes the laws. The executive branch puts them into practice.
         </p>
 
         <div className="gov-ladder-stage">
@@ -116,7 +115,6 @@ function GovernmentLadder({ linkTo = '/government', linkLabel = 'Meet the 15 dep
           </ol>
         </div>
 
-        <p className="gov-film-note">{GOV_FILM.note}</p>
         {linkTo && <Link className="btn-text gov-ladder-link" to={linkTo}>{linkLabel}</Link>}
       </div>
     </section>

@@ -88,15 +88,16 @@
 
 .guest-lookup .address-card { margin-bottom: 24px; }
 
-.guest-lookup .lookup-pilot {
+.lookup-pilot {
   margin: 0 0 24px;
   padding: 16px 20px;
   background: var(--surface-dim);
   border-radius: var(--r-input);
 }
 
-.guest-lookup .lookup-pilot p { margin: 0; }
-.guest-lookup .lookup-pilot button { min-height: 44px; }
+.landing .lookup-pilot { max-width: 520px; margin: 24px auto 0; color: var(--ink); }
+.lookup-pilot p { margin: 0; }
+.lookup-pilot button { min-height: 44px; }
 .guest-lookup .lookup-address-note { margin: 0 0 16px; }
 .guest-lookup #street,
 .guest-lookup .representatives-results h2 { scroll-margin-top: 90px; }
