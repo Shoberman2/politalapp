@@ -240,8 +240,8 @@ describe('privacy notice matches what the code does', () => {
   it('every event name sent from src/ is in the reviewed list (and so on the page)', () => {
     const found = new Set()
     for (const [, text] of sources) {
-      // Direct calls, plus TellYourRep's countEvent wrapper around track().
-      for (const m of text.matchAll(/\b(?:track|countEvent|countShare)\(\s*['"]([a-z0-9_]+)['"]/g)) found.add(m[1])
+      // Direct calls and the feature-specific telemetry wrappers.
+      for (const m of text.matchAll(/\b(?:track|countEvent|countShare|sendLookupPilotEvent)\(\s*['"]([a-z0-9_]+)['"]/g)) found.add(m[1])
     }
     expect(found.size).toBeGreaterThan(0)
     for (const name of found) expect(TRACKED_EVENTS).toContain(name)

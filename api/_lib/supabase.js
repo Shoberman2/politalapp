@@ -1,11 +1,10 @@
 import { createClient } from '@supabase/supabase-js'
-import { publicRecordPreviewOptions } from '../../shared/publicRecordPreview.js'
+import { isPublicRecordPreview, publicRecordPreviewOptions } from '../../shared/publicRecordPreview.js'
 
 const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
-const isPublicRecordPreview = process.env.VERCEL_ENV === 'preview' &&
-  process.env.VITE_BALLOTWATCH_READ_ONLY_PREVIEW === 'true'
+const preview = isPublicRecordPreview(process.env)
 const anonKey = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY
-const supabaseKey = isPublicRecordPreview ? anonKey : process.env.SUPABASE_SERVICE_ROLE_KEY
+const supabaseKey = preview ? anonKey : process.env.SUPABASE_SERVICE_ROLE_KEY
 
 if (!supabaseUrl || !supabaseKey) {
   console.error('[API] Missing Supabase URL or key for this environment')
@@ -16,5 +15,5 @@ if (!supabaseUrl || !supabaseKey) {
 export const supabaseAdmin = createClient(
   supabaseUrl || '',
   supabaseKey || '',
-  isPublicRecordPreview ? publicRecordPreviewOptions(supabaseUrl, anonKey) : { auth: { persistSession: false } }
+  preview ? publicRecordPreviewOptions(supabaseUrl, anonKey) : { auth: { persistSession: false } }
 )

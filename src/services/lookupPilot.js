@@ -1,10 +1,8 @@
-import { track } from '@vercel/analytics'
-import { GUEST_LOOKUP_PATH } from '../config/access'
+import { sendLookupPilotEvent } from './lookupPilotTelemetry'
 
 const STORAGE_KEY = 'bw-representative-pilot-v1'
 const DAY = 86400000
 const MATCH_TYPES = new Set(['house', 'delegate', 'senate'])
-const PILOT_EVENTS = new Set(['rep_pilot_start', 'rep_pilot_result', 'rep_pilot_record_clicked'])
 const localDate = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', year: 'numeric', month: 'numeric', day: 'numeric',
 })
@@ -12,13 +10,6 @@ const localDate = new Intl.DateTimeFormat('en-US', {
 function easternDay(now = new Date()) {
   const parts = Object.fromEntries(localDate.formatToParts(now).map(({ type, value }) => [type, value]))
   return Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day))
-}
-
-// Vercel includes a page URL alongside custom event fields. A click can be
-// counted after the router has already moved to a member-specific URL.
-export function redactLookupPilotEvent(event) {
-  if (event.type !== 'event' || !PILOT_EVENTS.has(event.payload?.name)) return event
-  return { ...event, url: new URL(GUEST_LOOKUP_PATH, event.url).href }
 }
 
 export function lookupPilotInvite(search) {
@@ -96,7 +87,7 @@ export function recordPilotStart() {
   recordOnce((current, week) => {
     if (week !== 1 || current.started) return null
     current.started = true
-    return () => track('rep_pilot_start', { week })
+    return () => sendLookupPilotEvent('rep_pilot_start', { week })
   })
 }
 
@@ -108,7 +99,7 @@ export function recordPilotMatch(match, prompted = false) {
     const returned = week > 1 && firstThisWeek && weeks[1].matches.length > 0
     const firstReturn = returned && (week === 2 || !weeks[2]?.matches.length)
     current.matches.push(match)
-    return () => track('rep_pilot_result', {
+    return () => sendLookupPilotEvent('rep_pilot_result', {
       week, match, firstThisWeek, returned, firstReturn, source: prompted ? 'update' : 'other',
     })
   })
@@ -118,6 +109,6 @@ export function recordPilotRecordClick() {
   recordOnce((current, week) => {
     if (!current.matches.length || current.recordClicked) return null
     current.recordClicked = true
-    return () => track('rep_pilot_record_clicked', { week })
+    return () => sendLookupPilotEvent('rep_pilot_record_clicked', { week })
   })
 }

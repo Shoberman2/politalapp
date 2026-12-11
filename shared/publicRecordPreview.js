@@ -5,6 +5,10 @@ const PUBLIC_RECORD_TABLES = new Set([
   'votes', 'roll_calls', 'roll_call_stats', 'etl_metadata',
 ])
 
+export function isPublicRecordPreview(env) {
+  return env.VERCEL_ENV === 'preview' && env.VITE_BALLOTWATCH_READ_ONLY_PREVIEW === 'true'
+}
+
 export function publicRecordPreviewOptions(supabaseUrl, anonKey, fetchImpl = globalThis.fetch) {
   const origin = new URL(supabaseUrl).origin
   return {
