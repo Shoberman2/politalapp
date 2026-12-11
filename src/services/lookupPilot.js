@@ -1,8 +1,10 @@
 import { track } from '@vercel/analytics'
+import { GUEST_LOOKUP_PATH } from '../config/access'
 
 const STORAGE_KEY = 'bw-representative-pilot-v1'
 const DAY = 86400000
 const MATCH_TYPES = new Set(['house', 'delegate', 'senate'])
+const PILOT_EVENTS = new Set(['rep_pilot_start', 'rep_pilot_result', 'rep_pilot_record_clicked'])
 const localDate = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', year: 'numeric', month: 'numeric', day: 'numeric',
 })
@@ -10,6 +12,13 @@ const localDate = new Intl.DateTimeFormat('en-US', {
 function easternDay(now = new Date()) {
   const parts = Object.fromEntries(localDate.formatToParts(now).map(({ type, value }) => [type, value]))
   return Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day))
+}
+
+// Vercel includes a page URL alongside custom event fields. A click can be
+// counted after the router has already moved to a member-specific URL.
+export function redactLookupPilotEvent(event) {
+  if (event.type !== 'event' || !PILOT_EVENTS.has(event.payload?.name)) return event
+  return { ...event, url: new URL(GUEST_LOOKUP_PATH, event.url).href }
 }
 
 export function lookupPilotInvite(search) {

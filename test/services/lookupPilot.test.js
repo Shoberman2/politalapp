@@ -5,7 +5,7 @@ vi.mock('@vercel/analytics', () => ({ track }))
 
 import {
   hasLookupPilot, joinLookupPilot, leaveLookupPilot, lookupPilotInvite,
-  recordPilotMatch, recordPilotRecordClick, recordPilotStart,
+  recordPilotMatch, recordPilotRecordClick, recordPilotStart, redactLookupPilotEvent,
 } from '../../src/services/lookupPilot'
 
 const invite = '?joinPilot=2027-01-11'
@@ -20,6 +20,17 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('opt-in lookup pilot', () => {
+  it('normalizes the collector URL for pilot events only', () => {
+    const url = 'https://www.ballotwatch.io/politician/G000599-daniel-goldman/record?joinPilot=2027-01-11#results'
+    const clicked = { type: 'event', url, payload: { name: 'rep_pilot_record_clicked', data: { week: 1 } } }
+    expect(redactLookupPilotEvent(clicked)).toEqual({
+      ...clicked, url: 'https://www.ballotwatch.io/find-my-representative',
+    })
+    const shared = { ...clicked, payload: { name: 'record_shared' } }
+    const pageview = { type: 'pageview', url }
+    expect(redactLookupPilotEvent(shared)).toBe(shared)
+    expect(redactLookupPilotEvent(pageview)).toBe(pageview)
+  })
   it('starts only after consent, and records first and subsequent weekly lookups without identifiers', () => {
     recordPilotStart()
     expect(track).not.toHaveBeenCalled()

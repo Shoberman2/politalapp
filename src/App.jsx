@@ -48,6 +48,7 @@ import ThisWeekPage from './components/ThisWeekPage'
 import MemberRecord from './components/MemberRecord'
 import { SHOW_BILL_ALERTS, SHOW_BRIEFINGS } from './config/features'
 import { GUEST_LOOKUP_PATH } from './config/access'
+import { redactLookupPilotEvent } from './services/lookupPilot'
 
 // Feature flag gates the /committee/:code route registration.
 // When false, requests fall through to the catch-all redirect to "/" — no
@@ -154,7 +155,7 @@ function App() {
       </main>
       <ClosingCta />
       <Footer />
-      <Analytics />
+      <Analytics beforeSend={redactLookupPilotEvent} />
     </div>
   )
 }

@@ -299,7 +299,7 @@ const fetchAllMembersWithCache = async () => {
   }
 
   _membersCacheTime = now
-  _membersCachePromise = (async () => {
+  const request = (async () => {
     const allMembers = []
     let offset = 0
     const limit = 250
@@ -325,7 +325,11 @@ const fetchAllMembersWithCache = async () => {
     return allMembers
   })()
 
-  return _membersCachePromise
+  _membersCachePromise = request
+  void request.catch(() => {
+    if (_membersCachePromise === request) _membersCachePromise = null
+  })
+  return request
 }
 
 // Get House representative for a specific district
