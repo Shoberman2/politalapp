@@ -1,15 +1,19 @@
 /* ============ LANDING ============
    One page, one job: find your representatives and see their record.
-   A centered hero (question, mission, ZIP lookup) over a full-bleed ticker
-   of the latest real recorded votes, five plain facts about Congress, one
-   section per platform feature (a Title Case headline, a few lines, a word
-   link and a simple image rendered from live data, alternating sides), the
-   questions as plain pairs and a closing lookup. The shared site footer
-   follows. Every selector is scoped under `.landing`; tokens come from
-   App.css. House rules (DESIGN.md, 2026-11-14): space separates, never
-   lines; no labels above headlines; no numbers on steps; status is a
-   coloured word; nothing under 13px. Buttons come from the shared system;
-   this file adds layout only. */
+   Scope the light palette to the homepage including its header and footer. */
+:root:not([data-theme="dark"]):has(.landing) {
+  --bg: var(--silver);
+  --surface: #F4F6F8;
+  --surface-dim: #D6DCE2;
+  --ink: #141B23;
+  --ink-2: #3E4A55;
+  --ink-3: #485461;
+  --success: #116D3B;
+  --error: #B22222;
+}
+:root:not([data-theme="dark"]):has(.landing) .bw .footer { background: #CBD2DA; }
+.landing .closing-cta { padding-block: 0; }
+.landing .closing-cta-band { background: var(--bg); }
 
 .landing { color: var(--ink); }
 
@@ -26,7 +30,6 @@
 .landing a.btn-text:hover { color: var(--accent-hover); }
 
 /* shared section type: h2 and body from the DESIGN.md scale */
-.landing .primer-inner > h2,
 .landing .feature-text h2,
 .landing .faq-inner > h2 {
   font-family: var(--serif);
@@ -40,29 +43,12 @@
 }
 
 /* =====================================================
-   HERO: question, mission, lookup, latest real votes
+   HERO: question, mission and lookup
    ===================================================== */
-/* The question sits over a real photograph of the U.S. Capitol (Pexels, free
-   license). A still, not motion. The scrim (the one gradient on the page,
-   DESIGN.md) keeps at least 0.62 over the dome and sky, where the photo is
-   near white, and deepens toward the ticker; with the soft shadow under the
-   lines, the white type stays above 4.5:1 in both themes. Phones get an
-   810x810 center crop of the same frame. The colours of type over the
-   photograph are fixed here because the photo does not change with the
-   theme. */
 .landing .hero {
-  --on-photo: #fff;
-  --on-photo-2: rgba(255, 255, 255, 0.92);
-  --photo-scrim: linear-gradient(180deg, rgba(12, 14, 18, 0.66) 0%, rgba(12, 14, 18, 0.62) 45%, rgba(12, 14, 18, 0.8) 100%);
-  background-color: #1a1d22;
-  background-image: var(--photo-scrim), url('/hero-capitol.jpg');
-  background-size: cover;
-  background-position: center 38%;
+  background: var(--bg);
   display: flex;
   flex-direction: column;
-}
-@media (max-width: 640px) {
-  .landing .hero { background-image: var(--photo-scrim), url('/hero-capitol-square.jpg'); }
 }
 .landing .hero-inner {
   flex: 1;
@@ -72,7 +58,7 @@
   width: 100%;
   max-width: 1240px;
   margin: 0 auto;
-  padding: clamp(92px, 10vw, 160px) 40px;
+  padding: clamp(72px, 8vw, 116px) 40px clamp(32px, 4vw, 60px);
   text-align: center;
 }
 .landing .hero-title {
@@ -81,254 +67,21 @@
   font-size: clamp(44px, 7vw, 96px);
   line-height: 0.98;
   letter-spacing: -0.045em;
-  color: var(--on-photo);
-  text-shadow: 0 1px 24px rgba(0, 0, 0, 0.25);
+  color: var(--ink);
   text-wrap: balance;
   margin: 0;
 }
+.landing .hero .lookup-action {
+  align-self: center;
+  margin-top: 32px;
+}
 .landing .hero-mission {
-  max-width: 36rem;
-  margin: 24px auto 0;
-  font-family: var(--sans);
-  font-size: 18px;
-  line-height: 1.55;
-  color: var(--on-photo-2);
-  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.4);
-  text-wrap: pretty;
-}
-/* the server-rendered home (api/_lib/renderHome.js) adds this line under the
-   mission inside the same hero */
-.landing .hero .home-about {
-  max-width: 36rem;
-  margin: 12px auto 0;
-  color: var(--on-photo-2);
-  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.4);
-}
-/* The ZIP field stays a white surface over the photo in both themes: its
-   own tokens and color-scheme are pinned light (so autofill and selection
-   stay light too), with the placeholder at the light theme's --ink-2. */
-.landing .hero .lookup-form {
-  color-scheme: light;
-  --surface: #FFFFFF;
-  --ink: #1A1A18;
-  --ink-3: #5A574F;
-  border-color: transparent;
-}
-.landing .hero .lookup-form:focus-within { border-color: transparent; box-shadow: 0 0 0 3px var(--on-photo-2); }
-/* the latest recorded votes, a full-bleed ticker rolling left under the
-   lookup. The only continuously scrolling content on the site (loading
-   indicators aside; DESIGN.md, 2026-10-06): it pauses on hover, on focus and
-   from its Pause control, and is static under prefers-reduced-motion. */
-.landing .floor-ticker {
-  position: relative;
-  display: flex;
-  align-items: stretch;
-  width: 100%;
-  height: 56px;
-  background: var(--surface);
-  overflow: hidden;
-}
-.landing .ft-label {
-  position: relative;
-  z-index: 2;
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 8px 0 24px;
-  background: var(--surface);
-  font-family: var(--sans);
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
-  white-space: nowrap;
-}
-.landing .ft-label-short { display: none; }
-/* Pause / Play (WCAG 2.2.2): a quiet text control beside the label */
-.landing .ft-pause {
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 8px;
-  border: 0;
-  background: none;
-  font-family: var(--sans);
-  font-size: 14px;
-  font-weight: 500;
+  margin: 22px auto 0;
   color: var(--ink-2);
-  cursor: pointer;
-  text-underline-offset: 3px;
+  font-size: clamp(18px, 1.65vw, 23px);
+  line-height: 1.4;
+  text-wrap: balance;
 }
-.landing .ft-pause:hover { text-decoration: underline; }
-.landing .ft-pause:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-toggle); }
-.landing .ft-viewport {
-  position: relative;
-  z-index: 1;
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  overflow: hidden;
-}
-.landing .ft-track {
-  display: flex;
-  flex: none;
-  align-items: center;
-  width: max-content;
-  animation: ft-roll 40s linear infinite;
-}
-.landing .ft-track.ft-static { animation: none; }
-/* Implicit pauses are scoped to the scrolling area, so resting on the
-   Pause/Play button never masks its own state. */
-.landing .ft-viewport:hover .ft-track,
-.landing .ft-viewport:focus-within .ft-track { animation-play-state: paused; }
-.landing .floor-ticker.is-paused .ft-track { animation-play-state: paused; }
-/* a keyboard user on a ticker link: stop the strip and let the browser scroll
-   the focused link into view */
-.landing .floor-ticker.is-focused .ft-track { animation: none; transform: none; }
-.landing .floor-ticker.is-focused .ft-viewport { overflow-x: auto; }
-/* --ft-shift is one copy of the list (-100% / copies), set on the track */
-@keyframes ft-roll {
-  from { transform: translateX(0); }
-  to { transform: translateX(var(--ft-shift, -50%)); }
-}
-.landing .ft-group { display: flex; flex: none; align-items: center; }
-.landing .ft-item {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 12px;
-  height: 44px;
-  padding: 0 28px;
-  color: var(--ink);
-  text-decoration: none;
-  white-space: nowrap;
-}
-.landing .ft-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
-.landing .ft-roll { font-family: var(--mono); font-size: 13px; color: var(--ink-2); }
-.landing .ft-bill { font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--accent); }
-.landing .ft-subject {
-  font-family: var(--sans);
-  font-size: 16px;
-  color: var(--ink);
-  white-space: nowrap;
-  text-underline-offset: 3px;
-}
-.landing .ft-item:hover .ft-subject { text-decoration: underline; }
-.landing .ft-tally {
-  font-family: var(--mono);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-.landing .ft-skel .mk-skel { flex: none; }
-.landing .ft-empty { display: flex; align-items: center; padding: 0 28px; }
-@media (prefers-reduced-motion: reduce) {
-  .landing .ft-track { animation: none; }
-  .landing .ft-viewport { overflow-x: auto; }
-  .landing .ft-group[aria-hidden="true"] { display: none; }
-}
-
-/* the ZIP lookup: one pill holding the field and the page's primary button
-   (the button's look comes from .btn-primary) */
-:is(.landing, .closing-cta) .lookup-form {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 440px;
-  margin: 28px auto 0;
-  /* No inset around the button: it is as tall as the field and sits flush in
-     its end (DESIGN.md, 2026-11-17). */
-  padding: 0 0 0 10px;
-  background: var(--surface);
-  border: 1px solid var(--card-edge);
-  border-radius: var(--r-btn);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
-}
-:is(.landing, .closing-cta) .lookup-form:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent);
-}
-:is(.landing, .closing-cta) .lookup-form input {
-  flex: 1;
-  min-width: 0;
-  min-height: 48px;
-  background: none;
-  border: none;
-  outline: none;
-  padding: 0 0 0 14px;
-  font-family: var(--sans);
-  font-weight: 500;
-  font-size: 19px;
-  letter-spacing: -0.01em;
-  color: var(--ink);
-  caret-color: var(--accent);
-}
-:is(.landing, .closing-cta) .lookup-form input::placeholder { color: var(--ink-3); }
-:is(.landing, .closing-cta) .lookup-form button { flex-shrink: 0; align-self: stretch; min-height: 60px; margin: -1px -1px -1px 0; padding-left: 28px; padding-right: 28px; }
-/* Flush in the field: the shared 1px hover lift would open a sliver under it. */
-:is(.landing, .closing-cta) .lookup-form button:hover:not(:disabled) { transform: none; }
-
-.zip-error { color: var(--on-photo, white); margin: 14px 0 0; font-size: 17px; }
-
-/* =====================================================
-   PRIMER: "Congress In One Minute", five facts, each under a real
-   photograph. Two wide, then three: space separates them, not boxes.
-   ===================================================== */
-.landing .primer { background: var(--bg); }
-.landing .primer-inner {
-  max-width: var(--maxw);
-  margin: 0 auto;
-  padding: var(--section-y) 40px calc(var(--section-y) / 2);
-}
-.landing .primer-inner > h2 { text-align: center; }
-.landing .primer-list {
-  list-style: none;
-  margin: clamp(40px, 5vw, 64px) 0 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: clamp(40px, 5vw, 56px) clamp(24px, 3vw, 40px);
-}
-.landing .primer-list li { grid-column: span 2; min-width: 0; }
-.landing .primer-list li:nth-child(-n + 2) { grid-column: span 3; }
-.landing .primer-list img {
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 3 / 2;
-  object-fit: cover;
-  border-radius: var(--r-card);
-  background: var(--surface-dim);
-}
-.landing .primer-list li:nth-child(-n + 2) img { aspect-ratio: 16 / 9; }
-.landing .primer-list h3 {
-  font-family: var(--serif);
-  font-weight: 600;
-  font-size: clamp(20px, 2vw, 24px);
-  line-height: 1.25;
-  letter-spacing: -0.02em;
-  color: var(--ink);
-  margin: 20px 0 0;
-}
-.landing .primer-list p {
-  margin: 6px 0 0;
-  font-size: 17px;
-  line-height: 1.6;
-  color: var(--ink-2);
-  text-wrap: pretty;
-}
-.landing .primer-lede {
-  max-width: 36rem;
-  margin: 16px auto 0;
-  text-align: center;
-  font-size: 17px;
-  line-height: 1.6;
-  color: var(--ink-2);
-  text-wrap: pretty;
-}
-.landing .primer-link { display: flex; width: fit-content; margin: 40px auto 0; min-height: 44px; }
-
 /* =====================================================
    FEATURES: one idea per section, alternating sides
    ===================================================== */
@@ -336,10 +89,10 @@
 .landing .feature {
   max-width: var(--maxw);
   margin: 0 auto;
-  padding: calc(var(--section-y) / 2) 40px;
+  padding: clamp(32px, 4vw, 52px) 40px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
-  gap: clamp(32px, 6vw, 96px);
+  gap: clamp(32px, 4vw, 56px);
   align-items: center;
 }
 .landing .feature:nth-child(even) .feature-text { order: 2; }
@@ -353,11 +106,14 @@
 }
 .landing .feature-text .feature-link { margin-top: 12px; min-height: 44px; }
 .landing .feature-visual { min-width: 0; }
-.landing .feature.feature-bills { display: block; }
-.landing .feature-bills .feature-text { max-width: none; text-align: center; }
-.landing .feature-find .feature-visual > img { display: block; width: 100%; border-radius: var(--r-card); }
-.landing .more-records { max-width: var(--maxw); margin: 0 auto; }
-.landing .more-records > summary { text-align: center; color: var(--accent); padding: 16px 20px; cursor: pointer; font-weight: 600; }
+@media (min-width: 941px) {
+  .landing .feature-activity { grid-template-columns: 1.52fr 1fr; gap: clamp(32px, 4vw, 56px); }
+}
+.landing .feature-link + .feature-link { display: flex; width: fit-content; margin-top: 0; }
+@media (max-width: 940px) {
+  .landing .feature-link + .feature-link { margin-inline: auto; }
+}
+.landing .mk-rep:hover b { color: var(--accent); }
 @media (max-width: 940px) {
   .landing .feature-text { margin: auto; text-align: center; }
 }
@@ -401,18 +157,18 @@
 .landing .mk-pos.nay { color: var(--error); }
 
 /* representatives */
-.landing .mock-reps { gap: 20px; }
+.landing .mock-reps { gap: 16px; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .landing .mock-reps .mk-rep { display: flex; align-items: center; gap: 14px; }
 .landing .mk-avatar {
-  width: 48px; height: 48px;
+  width: 66px; height: 66px;
   border-radius: 50%;
   flex-shrink: 0;
   background: var(--surface-dim);
 }
 .landing img.mk-avatar { object-fit: cover; object-position: center top; }
 .landing .mk-lines { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-.landing .mk-lines b { font-family: var(--sans); font-size: 17px; font-weight: 600; color: var(--ink); }
-.landing .mk-lines small { font-size: 14px; color: var(--ink-3); }
+.landing .mk-lines b { font-family: var(--sans); font-size: 21px; font-weight: 600; color: var(--ink); }
+.landing .mk-lines small { font-size: 16px; color: var(--ink-3); }
 
 /* the record card: photo, seat, totals, latest votes */
 .landing .mk-rec-head { display: flex; align-items: center; gap: 14px; }
@@ -438,25 +194,7 @@
 .landing .mk-rec-stats span { display: flex; flex-direction: column; gap: 2px; }
 .landing .mk-rec-stats b { font-family: var(--mono); font-size: 22px; font-weight: 600; color: var(--ink); }
 .landing .mk-rec-stats small { font-size: 14px; color: var(--ink-2); }
-.landing .mk-rec-vote { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-
-/* the opening of a Tell your rep draft */
-.landing .mk-letter {
-  margin: 0;
-  font-family: var(--sans);
-  font-size: 16px;
-  line-height: 1.7;
-  color: var(--ink);
-}
-.landing .mk-yours { color: var(--accent); }
-
-/* =====================================================
-   RESULT WORDS in the hero floor ticker: colour, no chip
-   ===================================================== */
-.landing .fr-result { font-family: var(--sans); font-size: 14px; font-weight: 600; }
-.landing .fr-result.pass { color: var(--success); }
-.landing .fr-result.fail { color: var(--error); }
-.landing .fr-result.neutral { color: var(--ink-2); }
+.landing .mk-rec-vote { display: flex; min-height: 44px; padding-block: 10px; justify-content: space-between; align-items: baseline; gap: 12px; }
 
 /* =====================================================
    FAQ: questions that open in place, one at a time
@@ -465,10 +203,10 @@
 .landing .faq-inner {
   max-width: 800px;
   margin: 0 auto;
-  padding: calc(var(--section-y) / 2) 40px var(--section-y);
+  padding: clamp(32px, 4vw, 48px) 40px 0;
 }
 .landing .faq-inner > h2 { text-align: center; }
-.landing .faq-list { display: grid; gap: 12px; margin-top: clamp(32px, 4vw, 48px); }
+.landing .faq-list { display: grid; gap: 10px; margin-top: 28px; }
 .landing .faq-item {
   background: var(--surface-dim);
   border-radius: var(--r-card);
@@ -516,30 +254,17 @@
    RESPONSIVE
    ===================================================== */
 @media (max-width: 940px) {
-  .landing .primer-list li,
-  .landing .primer-list li:nth-child(-n + 2) { grid-column: span 3; }
-  .landing .feature { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .landing .feature { grid-template-columns: minmax(0, 1fr); gap: 22px; }
   .landing .feature:nth-child(even) .feature-text { order: 0; }
   .landing .hero-inner,
-  .landing .primer-inner,
   .landing .feature,
   .landing .faq-inner { padding-left: 24px; padding-right: 24px; }
 }
 @media (max-width: 640px) {
   .landing .hero-inner,
-  .landing .primer-inner,
   .landing .feature,
   .landing .faq-inner { padding-left: 20px; padding-right: 20px; }
-  .landing .mock { padding: 22px 20px; }
-  .landing .primer-list li,
-  .landing .primer-list li:nth-child(-n + 2) { grid-column: 1 / -1; }
+  .landing .mock-record { padding: 22px 20px; }
   .landing .faq-item summary { padding: 14px 18px; }
   .landing .faq-item p { padding: 0 18px 20px; }
-  :is(.landing, .closing-cta) .lookup-form { padding-left: 6px; }
-  :is(.landing, .closing-cta) .lookup-form input { font-size: 17px; padding-left: 12px; }
-  :is(.landing, .closing-cta) .lookup-form button { padding-left: 18px; padding-right: 18px; }
-  .landing .floor-ticker { height: 52px; }
-  .landing .ft-label { padding: 0 4px 0 20px; gap: 4px; }
-  .landing .ft-label-long { display: none; }
-  .landing .ft-label-short { display: inline; }
 }

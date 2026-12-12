@@ -183,17 +183,18 @@
    them, the small print last. No button: the closing band above carries the
    primary action. Space separates the parts; there are no rules. */
 .bw .footer { margin-top: 0; background: var(--surface-dim); }
-.bw .footer-inner { max-width: var(--maxw); margin: 0 auto; padding: 88px 32px 40px; }
+.bw .footer-inner { max-width: var(--maxw); margin: 0 auto; padding: 56px 32px 32px; }
 .bw .footer-main {
   display: grid;
   grid-template-columns: minmax(0, 4fr) minmax(0, 9fr);
   gap: 56px 72px;
-  padding-bottom: 72px;
+  padding-bottom: 40px;
 }
 .bw .footer-home { display: inline-flex; align-items: center; gap: 12px; min-height: 44px; }
 .bw .footer-home .brand-mark { width: 44px; height: 24px; }
 .bw .footer-wordmark { display: block; font-family: var(--display); font-size: 26px; font-weight: 600; letter-spacing: -0.03em; line-height: 1; color: var(--ink); }
 .bw .footer-tag { margin: 16px 0 0; font-size: 17px; line-height: 1.55; color: var(--ink-2); max-width: 30ch; }
+.bw .footer-studio { display: flex; align-items: center; gap: 8px; font-weight: 500; }
 .bw .footer-free { margin: 12px 0 0; font-size: 16px; line-height: 1.55; color: var(--ink-3); }
 .bw .footer-cols {
   display: grid;

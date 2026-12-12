@@ -3,7 +3,7 @@
    Space separates sections; the only hairlines are between rows of the two
    data tables. Tokens only. */
 
-.open-page { color: var(--ink); }
+.open-page { color: var(--ink); --section-y: clamp(44px, 6vw, 76px); }
 .open-page a { text-decoration: none; }
 
 .open-page h1,
@@ -39,7 +39,7 @@
 .open-ledger dt { font-size: 15px; color: var(--ink-3); }
 .open-ledger strong,
 .open-ledger dd { margin: 0; font-family: var(--mono); font-size: 15px; font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
-.open-hero .open-ledger { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px 48px; margin-top: 56px; }
+.open-hero .open-ledger { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px 48px; margin-top: 32px; }
 .open-hero .open-ledger div { display: grid; gap: 4px; }
 
 /* ---------- Sections ---------- */
@@ -117,7 +117,7 @@
 .open-split {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(280px, 0.6fr);
-  gap: 64px;
+  gap: 36px;
   align-items: start;
 }
 .open-split h2 { margin: 0 0 20px; max-width: none; font-size: clamp(28px, 3.4vw, 40px); line-height: 1.08; letter-spacing: -0.03em; text-align: left; }

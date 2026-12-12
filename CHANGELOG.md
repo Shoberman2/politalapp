@@ -3,6 +3,20 @@
 All notable changes to BallotWatch will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to a 4-digit version (`MAJOR.MINOR.PATCH.MICRO`) scheme.
 
+## [0.15.1.5] - 2026-12-11
+
+### Added
+
+- A searchable 120th Congress transition directory with member profiles and Senate portraits. The public roster reflects December 11 results.
+
+### Changed
+
+- Find my reps asks for a ZIP code after sign-in. The silver homepage shows congressional records and an annotated bill. The developer guide opens with assistant setup and voting records.
+
+### Removed
+
+- The homepage vote ticker, Capitol backgrounds, pre-signup ZIP fields and the Try the API promotion.
+
 ## [0.15.1.4] - 2026-12-06
 
 ### Fixed

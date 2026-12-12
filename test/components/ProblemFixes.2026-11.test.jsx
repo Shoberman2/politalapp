@@ -88,7 +88,7 @@ describe('long official summaries', () => {
 
 describe('landing FAQ', () => {
   it('says bills are explained from their text, with the summary as the fallback', () => {
-    const ai = LANDING_FAQ.find((f) => f.q === 'How is AI used?').a
+    const ai = LANDING_FAQ.find((f) => f.q === 'How can I check an AI summary against the bill?').a
     expect(ai).toMatch(/official text/)
     expect(ai).toMatch(/official summary when the text is too long or not yet published/)
   })

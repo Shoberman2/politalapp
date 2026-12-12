@@ -18,18 +18,9 @@ function DeveloperPortal() {
       <section className="dev-hero">
         <h1>Build With Congressional Data</h1>
         <p className="dev-hero-subtitle">
-          Read the public API without a key or download the full record.
+          Look up votes with your AI assistant or download the full record.
         </p>
         <div className="dev-hero-actions">
-          {user ? (
-            <button className="btn-primary" onClick={() => navigate('/developers/keys')}>
-              Get your API key
-            </button>
-          ) : (
-            <button className="btn-primary" onClick={() => navigate('/auth?next=/developers/keys')}>
-              Get a free key
-            </button>
-          )}
           <button className="btn-outline" onClick={() => navigate('/developers/docs')}>
             Read the docs
           </button>
@@ -39,14 +30,33 @@ function DeveloperPortal() {
         </div>
       </section>
 
-      <section className="dev-example">
-        <div>
-          <h2>Try the API</h2>
-          <p>Start with the current members of Congress.</p>
+      <section className="dev-agents" id="mcp">
+        <div className="dev-open-data-copy">
+          <h2>Ask Your Assistant</h2>
+          <p>
+            Connect your assistant to BallotWatch with this MCP address.
+          </p>
+          <pre className="dev-curl"><code>{'https://www.ballotwatch.io/mcp'}</code></pre>
         </div>
-        <div className="dev-sample">
-          <code>GET /api/v1/members</code>
-          <a href="/api/v1/members">See the response</a>
+        <div className="dev-open-data-links">
+          <a href="/.well-known/mcp/server-card.json">MCP server card</a>
+          <a href="/llms.txt">llms.txt (site map for agents)</a>
+          <a href="/llms-full.txt">Everything for agents in one file</a>
+        </div>
+      </section>
+
+      <section className="dev-agents">
+        <div className="dev-open-data-copy">
+          <h2>Request Voting Records</h2>
+          <p>
+            Each IP can make 60 requests per minute and 5,000 per day. A free key raises the rate to 600 per minute.
+          </p>
+          <pre className="dev-curl"><code>{'curl https://www.ballotwatch.io/api/v1/members/P000197/votes?limit=5'}</code></pre>
+        </div>
+        <div className="dev-open-data-links">
+          <a href={user ? '/developers/keys' : '/auth?next=/developers/keys'}>{user ? 'Get your API key' : 'Get a free key'}</a>
+          <a href="/openapi.yaml">OpenAPI spec</a>
+          <a href="/sitemap.xml">Sitemap</a>
         </div>
       </section>
 
@@ -77,35 +87,6 @@ function DeveloperPortal() {
             <code>GET /api/v1/search</code>
             <p>Search by member name or bill keyword.</p>
           </div>
-        </div>
-      </section>
-
-      <section className="dev-agents" id="mcp">
-        <div className="dev-open-data-copy">
-          <h2>Ask Your AI Assistant</h2>
-          <p>
-            Add this MCP server to your assistant to look up votes and their official sources.
-          </p>
-          <pre className="dev-curl"><code>{'https://www.ballotwatch.io/mcp'}</code></pre>
-        </div>
-        <div className="dev-open-data-links">
-          <a href="/.well-known/mcp/server-card.json">MCP server card</a>
-          <a href="/llms.txt">llms.txt (site map for agents)</a>
-          <a href="/llms-full.txt">Everything for agents in one file</a>
-        </div>
-      </section>
-
-      <section className="dev-agents">
-        <div className="dev-open-data-copy">
-          <h2>Request Voting Records</h2>
-          <p>
-            Each IP can make 60 requests per minute and 5,000 per day. A free key raises the rate to 600 per minute.
-          </p>
-          <pre className="dev-curl"><code>{'curl https://www.ballotwatch.io/api/v1/members/P000197/votes?limit=5'}</code></pre>
-        </div>
-        <div className="dev-open-data-links">
-          <a href="/openapi.yaml">OpenAPI spec</a>
-          <a href="/sitemap.xml">Sitemap</a>
         </div>
       </section>
 

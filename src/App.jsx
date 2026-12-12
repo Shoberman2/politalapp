@@ -1,6 +1,7 @@
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { Analytics } from '@vercel/analytics/react'
 import Navigation from './components/Navigation'
+import IncomingCongress, { IncomingProfile } from './components/IncomingCongress'
 import Landing from './components/Landing'
 import Auth from './components/Auth'
 import AuthCallback from './components/AuthCallback'
@@ -109,6 +110,8 @@ function App() {
           {/* Members list, profiles and bill pages: public, no account needed. */}
           <Route path="/all" element={<AllPoliticians />} />
           {/* Public list of every member with a recorded vote, server-rendered by api/prerender.js. */}
+          <Route path="/incoming-congress" element={<IncomingCongress />} />
+          <Route path="/incoming-congress/:slug" element={<IncomingProfile />} />
           <Route path="/members" element={<MembersIndex />} />
           <Route path="/bills" element={<BillsPage />} />
           <Route path="/bill/:congress/:billType/:number" element={<BillDetail />} />

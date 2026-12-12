@@ -12,30 +12,22 @@ export const SITE_URL = 'https://www.ballotwatch.io'
 export const GITHUB_URL = 'https://github.com/Shoberman2/politalapp'
 export const DEFAULT_OG_IMAGE = `${SITE_URL}/congress.jpg`
 
-// <title> (60 characters or fewer) and meta description (155 or fewer). Both
-// lead with what people actually type: "how did my representative vote" and
-// "congressional voting record".
-export const HOME_TITLE = 'How Did My Rep Vote? Congress Voting Records | BallotWatch'
-export const HOME_DESCRIPTION = 'How did your representative vote? Search the congressional voting record: every roll call, bill and member of Congress, linked to its official source.'
+export const HOME_TITLE = 'Who’s in Congress? Members and Recent Votes | BallotWatch'
+export const HOME_DESCRIPTION = 'Find your senators and House representative. Check each member’s congressional voting record and see what the House and Senate just voted on.'
+export const HOME_H1 = 'Who’s in Congress?'
+export const HOME_MISSION = 'See who represents you and what they voted on.'
+export const HOME_ABOUT = `${BRAND.name} is a free, open-source, nonpartisan record of the U.S. Congress. Find your representatives with a free account. Anyone can read individual bills and voting records, check the official source and write to a representative about a vote. Records come from Congress.gov, the House Clerk and the Senate.`
 
-export const HOME_H1 = 'How Did Your Rep Vote?'
-
-// One plain-language paragraph: what BallotWatch is, for people and for
-// answer engines quoting a definition.
-export const HOME_ABOUT = `${BRAND.name} is a free, open-source, nonpartisan record of the U.S. Congress. Enter your address to find your House representative and both senators (a ZIP code alone finds your senators), then see how each of them voted on every recorded roll call in the 119th Congress, read what each bill does in plain English, and write to them about a specific vote. Every vote, bill and member comes from Congress.gov, the House Clerk and the Senate, is refreshed daily, and links to its official source.`
-
-// Feature blurbs for the landing and the server-rendered homepage. The
-// landing swaps one link for a live one (the featured member's record card);
-// `href` here is the fallback.
 export const HOME_FEATURES = [
-  { id: 'find', title: 'Know Who Speaks For You', body: 'Find your House member and senators. See how each voted.', href: '/how-it-works', label: 'How it works' },
-  { id: 'bills', title: 'What Does This Bill Change?', body: 'Read the summary and check the original text.', href: '/bills', label: 'Browse bills' },
-  { id: 'votes', title: 'Check Their Votes', body: 'See each vote alongside the official roll call.', href: '/my-representative', label: 'See your members’ records' },
-  { id: 'write', title: 'Write to Your Rep', body: 'Pick a vote and add your own message.', href: '/how-it-works', label: 'How it works' },
+  { id: 'find', title: 'Know Who Speaks for You', body: 'Find your senators and the House member for your district.', href: '/members', label: 'All members of Congress' },
+  { id: 'activity', title: 'What Did Congress Vote On?', body: 'The House passed the Social Security Fairness Act by 327 votes to 75 in November 2024.', href: '/this-week', label: 'Recent votes' },
+  { id: 'votes', title: 'How Did They Vote?', body: 'See how each member voted and when they didn’t vote.', href: '/my-representative', label: 'My representatives' },
 ]
 
 export const HOME_LINKS = [
   { href: '/members', label: 'Members of Congress' },
+  { href: '/incoming-congress', label: 'Who’s joining and leaving Congress' },
+  { href: '/bills', label: 'Bills' },
   { href: '/how-it-works', label: 'How it works' },
   { href: '/government', label: 'How the government works' },
   { href: '/glossary', label: 'Glossary' },

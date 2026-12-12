@@ -1,6 +1,14 @@
-import { useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { isGatedPath } from '../config/access'
-import ZipLookup from './ZipLookup'
+import { useAuth } from '../context/AuthContext'
+import { CTA_LABEL, lookupHref } from '../config/cta'
+import { recordPilotStart } from '../services/lookupPilot'
+
+export function LookupAction() {
+  const { user } = useAuth()
+  const { search } = useLocation()
+  return <Link className="btn-primary lookup-action" to={lookupHref(user, search)} onClick={recordPilotStart}>{CTA_LABEL}</Link>
+}
 
 const SKIP = [/^\/$/, /^\/auth(?:\/|$)/i, /^\/privacy\/?$/i, /^\/terms\/?$/i]
 
@@ -13,7 +21,7 @@ export function LookupBand() {
     <section className="closing-cta finale" aria-labelledby="closing-cta-title">
       <div className="closing-cta-band">
         <h2 id="closing-cta-title">See How Your Reps Voted</h2>
-        <ZipLookup place="finale" />
+        <LookupAction />
       </div>
     </section>
   )

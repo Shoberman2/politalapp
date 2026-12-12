@@ -13,14 +13,14 @@ describe('renderPage chrome', () => {
     const nav = html.match(/<nav class="topnav">([\s\S]*?)<\/nav>/)[1]
     expect([...nav.matchAll(/href="([^"]+)"/g)].map((m) => m[1])).toEqual(['/how-it-works', '/government', '/developers'])
     expect(html).toContain('<a class="nav-account" href="/auth" rel="nofollow">Sign in</a>')
-    expect(html).toContain('href="/auth?mode=signup&amp;next=%2Fmy-representative"')
+    expect(html).toContain('href="/auth?mode=signup&amp;next=%2Ffind-my-representative"')
     expect(html).not.toMatch(/href="\/(bills|map|blog)"/)
     expect(html).toContain('<main class="main-content"><p>x</p></main>')
   })
 
   it('has one CTA label, the same markup as Navigation.jsx', () => {
     const html = chrome('<p>x</p>')
-    expect(html).toContain('<a class="btn-primary btn-sm nav-cta" href="/auth?mode=signup&amp;next=%2Fmy-representative">Find my reps</a>')
+    expect(html).toContain('<a class="btn-primary btn-sm nav-cta" href="/auth?mode=signup&amp;next=%2Ffind-my-representative">Find my reps</a>')
     expect(html.split('Find my reps')).toHaveLength(2)
     expect(html).not.toContain('nav-cta-short')
     expect(html).not.toContain('nav-cta-full')

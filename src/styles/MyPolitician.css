@@ -41,6 +41,25 @@
   gap: 20px;
 }
 
+.guest-lookup .address-form.zip-entry {
+  max-width: 264px;
+  margin: 0 auto;
+  gap: 12px;
+  text-align: center;
+}
+.guest-lookup .zip-entry .field {
+  background: var(--surface);
+  border: 1px solid var(--ink-3);
+  font: 500 26px var(--mono);
+  letter-spacing: .24em;
+  padding: 0 0 0 .24em;
+  height: 60px;
+  text-align: center;
+}
+.guest-lookup .zip-entry .field[aria-invalid="true"] { border-color: var(--error); }
+.guest-lookup .zip-entry .btn-text { min-height: 44px; justify-content: center; }
+.guest-lookup .page-header { margin-bottom: 24px; }
+
 .my-politician .form-row {
   display: flex;
   gap: 16px;

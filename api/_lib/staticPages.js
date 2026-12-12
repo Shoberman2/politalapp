@@ -9,16 +9,18 @@
 // React; this is the head and the first screen of text, plus the full text of
 // the fact-list pages built in staticContent.js.
 
+import { transitionMeta } from '../../src/data/transition.js'
 import { BRAND } from '../../src/config/brand.js'
 
 const name = BRAND.name
 
 export const STATIC_PAGES = {
+  '/incoming-congress': { ...transitionMeta, changefreq: 'weekly', priority: 0.8 },
   '/how-it-works': {
     title: 'How It Works',
-    description: `How ${name} works: read your members' voting record, write to them yourself, and follow what they vote on next. Every fact links to its official source.`,
+    description: 'Follow the Social Security Fairness Act from the text of the bill to the House vote. Learn how to check your representative’s record.',
     h1: 'How BallotWatch Works',
-    lede: 'Follow a bill from its text to your representative’s vote.',
+    lede: 'What does a vote to strike one paragraph mean for a retired teacher?',
     changefreq: 'monthly',
     priority: 0.8,
   },
