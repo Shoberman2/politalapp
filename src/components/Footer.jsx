@@ -95,7 +95,10 @@ function Footer() {
             </div>
           </div>
           <div className="footer-bottom">
-            <p>&copy; {new Date().getFullYear()} {BRAND.name}. Code MIT licensed. Source data terms vary by provider.</p>
+            <p className="footer-studio">
+              <img src="/sparktech-studios.svg" width="24" height="24" alt="" />
+              &copy; {new Date().getFullYear()} SparkTech Studios
+            </p>
             <p>Not affiliated with the U.S. Congress.</p>
           </div>
         </div>

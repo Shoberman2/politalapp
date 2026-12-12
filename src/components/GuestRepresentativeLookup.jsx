@@ -10,6 +10,7 @@ import { recordPilotMatch, recordPilotRecordClick, recordPilotStart } from '../s
 import { DELEGATE_JURISDICTIONS, isAtLargeState, isDelegateJurisdiction } from '../../shared/atLargeStates.js'
 import { displayName } from '../utils/tellYourRepDraft'
 import { pendingZip, forgetZip } from '../services/lookupZip'
+import ZipLookup from './ZipLookup'
 import LookupStudy from './LookupStudy'
 import RecordLink from './RecordLink'
 import RepresentativeAddressForm from './RepresentativeAddressForm'
@@ -23,7 +24,12 @@ export default function GuestRepresentativeLookup() {
   const { hash, key, search, state } = useLocation()
   const { user } = useAuth()
   const prefill = state?.zipLookup
-  const [zip] = useState(() => new URLSearchParams(search).get('resume') === 'zip' ? pendingZip() : '')
+  const [request, setRequest] = useState(() => {
+    const saved = new URLSearchParams(search).get('resume') === 'zip' && pendingZip()
+    return saved ? { zip: saved, resumed: true } : null
+  })
+  const zip = request?.zip || ''
+  const [addressMode, setAddressMode] = useState(Boolean(prefill) || hash === '#street')
   const [form, setForm] = useState({
     street: '', city: prefill?.city || '', state: prefill?.state || '', zip: prefill?.zip || zip,
   })
@@ -34,6 +40,7 @@ export default function GuestRepresentativeLookup() {
   const resultsHeading = useRef(null)
   const prompted = new URLSearchParams(search).get('from') === 'pilot-update'
   const validAddress = form.street.trim() && form.state && (form.city.trim() || /^\d{5}$/.test(form.zip.trim()))
+  const showZip = !addressMode && (!result || (result.zipOnly && result.district != null))
   const canSubmit = validAddress || isAtLargeState(form.state) || isDelegateJurisdiction(form.state)
 
   useEffect(() => {
@@ -41,8 +48,9 @@ export default function GuestRepresentativeLookup() {
   }, [result])
 
   useEffect(() => {
-    if (hash === '#street') document.getElementById('street')?.focus()
-  }, [hash, key])
+    if (hash === '#street') setAddressMode(true)
+    if (addressMode) document.getElementById('street')?.focus()
+  }, [hash, key, addressMode])
 
   function showMatch(match, prompted) {
     setResult(match)
@@ -52,7 +60,7 @@ export default function GuestRepresentativeLookup() {
   }
 
   useEffect(() => {
-    if (!zip) return
+    if (!request) return
     let cancelled = false
     async function resumeLookup() {
       try {
@@ -72,18 +80,19 @@ export default function GuestRepresentativeLookup() {
         if (!cancelled) setError('We could not load your representatives. Please try again.')
       } finally {
         if (!cancelled) {
-          forgetZip()
+          if (request.resumed) forgetZip()
           setPending(false)
         }
       }
     }
     resumeLookup()
     return () => { cancelled = true }
-  }, [zip, prompted])
+  }, [request, zip, prompted])
 
   async function handleSubmit(event) {
     event.preventDefault()
     if (pending || !canSubmit || submitting.current) return
+    setAddressMode(true)
     submitting.current = true
     setPending(true)
     setError('')
@@ -125,21 +134,45 @@ export default function GuestRepresentativeLookup() {
 
       <LookupStudy />
 
-      {!result?.district && <p className="lookup-address-note">Enter your street address for an exact House district match.</p>}
-      <RepresentativeAddressForm
-        formData={form}
-        jurisdictions={jurisdictions}
-        isLoading={pending}
-        lockFields={pending}
-        canSubmit={canSubmit}
-        loadingLabel="Find my reps"
-        error={error && <span role="alert">{error}</span>}
-        onChange={event => {
-          const { name, value } = event.target
-          setForm(current => ({ ...current, [name]: value }))
-        }}
-        onSubmit={handleSubmit}
-      />
+      {showZip ? (
+        <ZipLookup initialZip={zip} pending={pending} error={error}
+          onZip={value => {
+            setError('')
+            setResult(null)
+            setPending(true)
+            setRequest({ zip: value })
+          }}
+          onAddress={value => {
+            setForm(current => ({ ...current, zip: value }))
+            setError('')
+            setAddressMode(true)
+          }}
+        />
+      ) : (
+        <>
+          {!result?.district && <p className="lookup-address-note">Enter your street address for an exact House district match.</p>}
+          <RepresentativeAddressForm
+            formData={form}
+            jurisdictions={jurisdictions}
+            isLoading={pending}
+            lockFields={pending}
+            canSubmit={canSubmit}
+            loadingLabel="Find my reps"
+            error={error && <span role="alert">{error}</span>}
+            onChange={event => {
+              const { name, value } = event.target
+              setForm(current => ({ ...current, [name]: value }))
+            }}
+            onSubmit={handleSubmit}
+          />
+          <button type="button" className="btn-text" disabled={pending} onClick={() => {
+            setError('')
+            setResult(null)
+            setRequest(null)
+            setAddressMode(false)
+          }}>Use a ZIP code</button>
+        </>
+      )}
 
       {pending && <p role="status">Finding your representatives…</p>}
       {result && (

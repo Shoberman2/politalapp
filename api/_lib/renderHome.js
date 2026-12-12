@@ -14,10 +14,9 @@ import { staticPageTitle } from './staticPages.js'
 import { staticContent } from './staticContent.js'
 import { BRAND } from '../../src/config/brand.js'
 import { LANDING_FAQ } from '../../src/data/landingFaq.js'
-import { CIVICS_PRIMER } from '../../src/data/civicsPrimer.js'
 import {
   HOME_TITLE, HOME_DESCRIPTION, HOME_ABOUT, HOME_FEATURES, HOME_LINKS, DEFAULT_OG_IMAGE, homeJsonLd,
-  HOME_H1,
+  HOME_H1, HOME_MISSION,
 } from '../../src/data/homeSeo.js'
 
 // ---------- shared vote phrasing ----------
@@ -98,26 +97,20 @@ export function renderHomeBody(data) {
   const recorded = data.updatedAt ? fmtDate(data.updatedAt) : ''
   const features = HOME_FEATURES.map((f) => `<li><h3>${escapeHtml(f.title)}</h3><p>${escapeHtml(f.body)}</p><a href="${escapeHtml(f.href)}">${escapeHtml(f.label)}</a></li>`).join('')
   const faq = LANDING_FAQ.map(({ q, a }) => `<div class="home-faq-item"><h3>${escapeHtml(q)}</h3><p>${escapeHtml(a)}</p></div>`).join('')
-  const primer = CIVICS_PRIMER.map((p) => `<li><h3>${escapeHtml(p.title)}</h3><p>${escapeHtml(p.body)}</p></li>`).join('')
   const links = HOME_LINKS.map((l) => `<a href="${escapeHtml(l.href)}">${escapeHtml(l.label)}</a>`).join(' · ')
 
   return chrome(`<div class="bw landing">
   <section class="hero">
     <div class="hero-inner">
       <h1 class="hero-title">${escapeHtml(HOME_H1)}</h1>
-      <p class="hero-mission">Enter your ZIP code to get started.</p>
-      <p><a class="btn-primary" href="/auth?mode=signup&amp;next=%2Fmy-representative">Find my reps</a></p>
+      <p class="hero-mission">${escapeHtml(HOME_MISSION)}</p>
+      <p><a class="btn-primary" href="/auth?mode=signup&amp;next=%2Ffind-my-representative">Find my reps</a></p>
     </div>
   </section>
   ${latest ? latestVoteHtml(latest) : ''}
-  ${recent.length ? recentVotesHtml(recent) : ''}
-  <section class="home-primer" aria-labelledby="home-primer-h">
-    <h2 id="home-primer-h">Congress In One Minute</h2>
-    <p>No background in politics needed. Every bill is explained in plain English, and every term is defined in the <a href="/glossary">glossary</a>.</p>
-    <ol>${primer}</ol>
-  </section>
+  ${recent.length ? recentVotesHtml(recent, { more: false }) : ''}
   <section class="home-features" aria-labelledby="home-features-h">
-    <h2 id="home-features-h">What You Can Do On ${escapeHtml(BRAND.name)}</h2>
+    <h2 id="home-features-h">Members and Votes</h2>
     <ul>${features}</ul>
   </section>
   <section class="home-faq" aria-labelledby="home-faq-h">
@@ -147,12 +140,12 @@ export function homeMarkdown(data) {
   const latest = data.votes?.latest || null
   const recent = data.votes?.recent || []
   const lines = [
-    `# ${BRAND.name}: see how your representative voted`,
+    `# ${BRAND.name}: ${HOME_H1}`,
     '',
     HOME_ABOUT,
     '',
     `- Canonical: ${SITE}/`,
-    `- Mission: ${BRAND.mission}`,
+    `- Mission: ${HOME_MISSION}`,
   ]
   if (data.updatedAt) lines.push(`- Data updated: ${data.updatedAt}`)
   if (latest) {

@@ -25,6 +25,7 @@ export const GUEST_LOOKUP_PATH = '/find-my-representative'
 
 export const GATED_PATHS = Object.freeze([
   GUEST_LOOKUP_PATH,
+  '/incoming-congress/:slug',
   '/my-representative',
   '/all',
   '/bills',

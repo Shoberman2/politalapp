@@ -18,7 +18,7 @@ vi.mock('../../src/services/congress', () => ({
 }))
 vi.mock('../../src/services/userService', () => ({ saveUserAddress: vi.fn() }))
 
-import Landing from '../../src/components/Landing'
+import GuestRepresentativeLookup from '../../src/components/GuestRepresentativeLookup'
 
 let get
 beforeEach(() => {
@@ -27,13 +27,13 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); get.mockRestore() })
 
-describe('Landing ZIP lookup — invalid input', () => {
+describe('Signed-in ZIP lookup — invalid input', () => {
   it('requests five digits and makes no network call for a non-ZIP', () => {
-    const { container } = render(<HelmetProvider><MemoryRouter><Landing /></MemoryRouter></HelmetProvider>)
-    const form = container.querySelector('.hero .lookup-form')
+    const { container } = render(<HelmetProvider><MemoryRouter><GuestRepresentativeLookup /></MemoryRouter></HelmetProvider>)
+    const form = container.querySelector('.zip-entry')
     fireEvent.change(form.querySelector('input'), { target: { value: '123a' } })
     fireEvent.submit(form)
-    expect(container.querySelector('.hero [role="alert"]').textContent).toBe('Enter a five-digit ZIP code.')
+    expect(container.querySelector('[role="alert"]').textContent).toBe('Enter a five-digit ZIP code.')
     expect(form.querySelector('input').getAttribute('aria-invalid')).toBe('true')
     expect(get).not.toHaveBeenCalled()
   })

@@ -1,74 +1,44 @@
 import { Link } from 'react-router-dom'
 import SEO from './SEO'
 import BillReader from './BillReader'
-import InfoIndex from './InfoIndex'
-import { BRAND } from '../config/brand'
 import { SHOW_BILL_ALERTS } from '../config/features'
-import { AI_NEVER, AI_USES } from '../data/infoPages'
 import '../styles/InfoPage.css'
-
-const DEEPER = [
-  { to: '/data-sources', title: 'How we get our data', dek: 'Check where each record comes from.' },
-  { to: '/methodology', title: 'Methodology', dek: 'How each number and explanation is made.' },
-  { to: '/about', title: `About ${BRAND.name}`, dek: 'Explore the open-source project.' },
-]
 
 function HowItWorksPage() {
   return (
     <div className="bw info-page how-page">
       <SEO
         title="How It Works"
-        description={`How ${BRAND.name} works: read your members' voting record, write to them yourself, and follow what they vote on next. Every fact links to its official source.`}
+        description="Follow the Social Security Fairness Act from the text of the bill to the House vote. Learn how to check your representative’s record."
         path="/how-it-works"
       />
-
-      <section className="ip-hero">
-        <div className="ip-inner">
+      <article className="how-article">
+        <section className="ip-hero">
           <h1 className="ip-title">How BallotWatch Works</h1>
-          <p className="ip-lede">
-            Follow a bill from its text to your representative’s vote.
-          </p>
-        </div>
-      </section>
+          <p className="ip-lede">What does a vote to strike one paragraph mean for a retired teacher?</p>
+        </section>
 
-      <section className="how-reader">
-        <h2>What Does This Bill Change?</h2>
+        <p>Imagine a retired teacher who gets a public pension. After her husband dies she applies for Social Security based on his earnings. Under an old rule her pension could reduce that payment or wipe it out.</p>
+        <p>Congress changed that rule in the Social Security Fairness Act. Here’s how to read the bill and check who voted for it.</p>
+
+        <h2>Read the Highlighted Words</h2>
+        <p>Section 2 of H.R. 82 says “striking paragraph (5).” That means deleting a paragraph from an existing law. The words alone don’t tell you what the paragraph did.</p>
         <BillReader />
-        <Link className="btn-text" to="/bills">Browse bills</Link>
-      </section>
+        <p>The paragraph set out the Government Pension Offset. It applied to certain public jobs that didn’t pay into Social Security. Removing it means the teacher’s pension no longer cuts her survivor benefit under that rule.</p>
+        <p>The law also ended a separate reduction in some workers’ own benefits. It was signed on January 5, 2025. The <a href="https://www.ssa.gov/faqs/en/questions/KA-02041.html">Social Security Administration</a> explains why the change covers payments from January 2024.</p>
 
-      <section className="how-vote">
-        <img src="/gov/primer-vote.jpg" alt="Congress in session" loading="lazy" />
-        <div>
-          <h2>Check the Vote</h2>
-          <p>Open a roll call to see how each member voted. Check the official record or write to your rep.</p>
-          <Link className="btn-text" to="/this-week">Pick a vote</Link>
-          {SHOW_BILL_ALERTS && <Link className="btn-text" to="/alerts">Follow a bill</Link>}
-        </div>
-      </section>
+        <h2>Check the Vote</h2>
+        <p>The House voted on this bill on November 12, 2024. The <a href="https://clerk.house.gov/Votes/2024456">official House record</a> shows 327 votes for it and 75 against. Search the list for a name to see how that person voted.</p>
+        <p>When you open a <Link to="/this-week">recent vote</Link> on BallotWatch, read the question first. A vote to end debate can move a bill forward without passing it.</p>
 
-      <section>
-        <div className="ip-inner">
-          <h2>How We Use AI</h2>
-          <div className="ip-pair">
-            <div className="ip-pair-info">
-              <h3>We use AI to</h3>
-              <ul>{AI_USES.map((t) => <li key={t}>{t}</li>)}</ul>
-            </div>
-            <div>
-              <h3>We never use AI to</h3>
-              <ul>{AI_NEVER.map((t) => <li key={t}>{t}</li>)}</ul>
-            </div>
-          </div>
-        </div>
-      </section>
+        <h2>Find Your Representative</h2>
+        <p>Choose Find my reps and sign in. Your ZIP code identifies your state. If it has several House districts you’ll need a street address to find your House member.</p>
+        <p>Open a member’s record to see their votes. You can start a message from a vote and send it through the member’s official contact page.{SHOW_BILL_ALERTS && <> You can also <Link to="/alerts">follow a bill</Link>.</>}</p>
 
-      <section>
-        <div className="ip-inner">
-          <h2>Sources and Methods</h2>
-          <InfoIndex items={DEEPER} />
-        </div>
-      </section>
+        <h2>Where the Facts Come From</h2>
+        <p>We get the text and vote counts from <Link to="/data-sources">public records</Link>. We use AI to explain bills and voting patterns. AI assistants can also retrieve records through our MCP server.</p>
+        <p>We don’t guess how someone would vote or speak for them. Our <Link to="/methodology">methodology</Link> explains the calculations. You can inspect the code behind <Link to="/about">BallotWatch</Link>.</p>
+      </article>
     </div>
   )
 }

@@ -94,7 +94,8 @@ describe('ClosingCta', () => {
 
   it('renders the one primary action with the site-wide words', () => {
     render(<MemoryRouter initialEntries={['/about']}><ClosingCta /></MemoryRouter>)
-    expect(screen.getByRole('button', { name: 'Find my representatives' }).textContent).toBe('Find my reps')
-    expect(screen.getByLabelText('ZIP code')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Find my reps' }).getAttribute('href'))
+      .toBe('/auth?mode=signup&next=%2Ffind-my-representative')
+    expect(screen.queryByLabelText('ZIP code')).toBeNull()
   })
 })

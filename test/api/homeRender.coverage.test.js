@@ -94,9 +94,10 @@ describe('renderHomeBody fallbacks and escaping', () => {
     expect(same).not.toContain('home-vote-standfirst')
   })
 
-  it('lists the write feature again, and nothing for developers or offices (2026-11-17)', () => {
-    const html = renderHomeBody({ votes: null, updatedAt: null })
-    expect(html).toContain('Then Write To The Person Who Cast It')
+  it('links the write action on the latest vote and keeps developer tools out of the feature list', () => {
+    const html = renderHomeBody({ votes: { latest: vote(), recent: [] }, updatedAt: null })
+    expect(html).toContain('href="/vote/119/house/2/295#tell-your-rep">Write to your rep about this vote')
+    expect(html).toContain('href="/incoming-congress"')
     expect(html).not.toContain('Ask Your AI Assistant')
     expect(html).not.toContain('For Congressional Offices')
     expect(html).not.toContain('href="/offices"')
