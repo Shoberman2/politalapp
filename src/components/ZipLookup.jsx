@@ -1,42 +1,37 @@
 import { useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
-import { useAuth } from '../context/AuthContext'
-import { GUEST_LOOKUP_PATH } from '../config/access'
 import { CTA_LABEL } from '../config/cta'
 import { recordPilotStart } from '../services/lookupPilot'
-import { rememberZip } from '../services/lookupZip'
 
-export default function ZipLookup({ place }) {
-  const navigate = useNavigate()
-  const { search } = useLocation()
-  const { user } = useAuth()
+export default function ZipLookup({ onZip, onAddress, pending, error, initialZip }) {
   const [invalid, setInvalid] = useState(false)
 
   function submit(event) {
     event.preventDefault()
-    const zip = event.currentTarget.elements.zip.value.trim()
+    if (pending) return
+    const input = event.currentTarget.elements.zip
+    const zip = input.value.trim()
     if (!/^[0-9]{5}$/.test(zip)) {
       setInvalid(true)
-      event.currentTarget.elements.zip.focus()
+      input.focus()
       return
     }
     recordPilotStart()
-    rememberZip(zip)
-    const prompted = new URLSearchParams(search).get('from') === 'pilot-update'
-    const next = GUEST_LOOKUP_PATH + '?resume=zip' + (prompted ? '&from=pilot-update' : '')
-    navigate(user ? next : '/auth?mode=signup&next=' + encodeURIComponent(next))
+    onZip(zip)
   }
 
   return (
-    <>
-      <form className="lookup-form" onSubmit={submit}>
-        <label htmlFor={`zipInput-${place}`} className="visually-hidden">ZIP code</label>
-        <input id={`zipInput-${place}`} name="zip" inputMode="numeric" maxLength={5}
-          autoComplete="postal-code" placeholder="ZIP code" aria-invalid={invalid}
+    <form className="address-form zip-entry" onSubmit={submit}>
+      <div className="form-group">
+        <label htmlFor="zip">ZIP code</label>
+        <input className="form-input field" id="zip" name="zip" inputMode="numeric" maxLength={5}
+          placeholder="12345" autoComplete="postal-code" defaultValue={initialZip} disabled={pending} aria-invalid={invalid}
           onChange={() => setInvalid(false)} />
-        <button className="btn-primary" type="submit" aria-label="Find my representatives">{CTA_LABEL}</button>
-      </form>
-      {invalid && <p className="zip-error" role="alert">Enter a five-digit ZIP code.</p>}
-    </>
+      </div>
+      {(invalid || error) && <div className="error-message" role="alert">
+        {invalid ? 'Enter a five-digit ZIP code.' : error}
+      </div>}
+      <button className="btn-primary" type="submit" disabled={pending}>{CTA_LABEL}</button>
+      <button className="btn-text" type="button" disabled={pending} onClick={event => onAddress(event.currentTarget.form.elements.zip.value.trim())}>Use a street address</button>
+    </form>
   )
 }

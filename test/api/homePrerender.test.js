@@ -77,10 +77,10 @@ describe('prerender kind=home', () => {
     const html = res.body
     const text = rootText(html)
 
-    expect(html).toMatch(/<div id="root">[\s\S]*<h1 class="hero-title">How Did Your Rep Vote\?<\/h1>/)
+    expect(html).toMatch(/<div id="root">[\s\S]*<h1 class="hero-title">Who’s in Congress\?<\/h1>/)
     expect(html.match(/<h1[\s>]/g)).toHaveLength(1)
-    expect(text).toContain('Enter your ZIP code to get started.')
-    expect(html).toContain('/auth?mode=signup&amp;next=%2Fmy-representative')
+    expect(text).not.toContain('Enter your ZIP code to get started.')
+    expect(html).toContain('/auth?mode=signup&amp;next=%2Ffind-my-representative')
     // Headline is the newest roll call with a sane tally, not the corrupt one.
     expect(html).toMatch(/home-latest[\s\S]*href="\/vote\/119\/house\/2\/295">On Passage<\/a> on <a href="\/bill\/119\/hr\/1">H\.R\. 1<\/a>/)
     expect(text).toContain('215 yea, 205 nay · Passed')
@@ -110,7 +110,7 @@ describe('prerender kind=home', () => {
     const html = res.body
     expect(HOME_TITLE.length).toBeLessThanOrEqual(60)
     expect(HOME_DESCRIPTION.length).toBeLessThanOrEqual(155)
-    expect(HOME_TITLE.toLowerCase()).toContain('how did my rep')
+    expect(HOME_TITLE.toLowerCase()).toContain('who’s in congress')
     expect(HOME_DESCRIPTION.toLowerCase()).toContain('congressional voting record')
     expect(html).toContain(`<title>${HOME_TITLE}</title>`)
     expect(html.match(/<title>/g)).toHaveLength(1)
@@ -167,7 +167,7 @@ describe('prerender kind=home', () => {
     expect(res.statusCode).toBe(200)
     expect(res.getHeader('content-type')).toContain('text/markdown')
     expect(res.getHeader('link')).toBe('<https://www.ballotwatch.io/>; rel="canonical"')
-    expect(res.body.startsWith('# BallotWatch: see how your representative voted')).toBe(true)
+    expect(res.body.startsWith('# BallotWatch: Who’s in Congress?')).toBe(true)
     expect(res.body).toContain('- Tally: 215 yea, 205 nay')
     expect(res.body).toContain('https://www.ballotwatch.io/vote/119/house/2/295')
     expect(res.body).toContain(`### ${LANDING_FAQ[0].q}`)
@@ -185,7 +185,7 @@ describe('prerender kind=home', () => {
     expect(res.getHeader('x-ballotwatch-prerender')).toBe('index:no-votes')
     expect(res.body).not.toContain('home-latest')
     expect(res.body).not.toContain('Recent roll calls')
-    expect(res.body).toContain('How Did Your Rep Vote?')
+    expect(res.body).toContain('Who’s in Congress?')
     expect(rootText(res.body)).toContain(LANDING_FAQ[0].q)
   })
 

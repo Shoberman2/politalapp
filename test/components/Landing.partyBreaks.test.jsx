@@ -20,8 +20,6 @@ vi.mock('../../src/services/userService', () => ({ saveUserAddress: vi.fn() }))
 
 import Landing from '../../src/components/Landing'
 
-const vote = (id, number, yea, nay) => ({ id, chamber: 'Senate', number, question: 'On the Nomination', description: null, bill: null, votedAt: '2026-11-20', yea, nay, result: null })
-
 beforeEach(() => {
   Object.values(services).forEach((m) => m.mockReset())
   window.matchMedia = vi.fn().mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })
@@ -31,9 +29,9 @@ afterEach(cleanup)
 
 const renderLanding = () => render(<HelmetProvider><MemoryRouter><Landing /></MemoryRouter></HelmetProvider>)
 
-it('loads ticker votes without fetching party breaks for the retired floor section', async () => {
-  services.getRecentFloorVotes.mockResolvedValue({ votes: [vote('senate-119-2-274', 274, 49, 41)], recordedThrough: null })
+it('starts no ticker or party-break requests on the homepage', () => {
   const { container } = renderLanding()
-  await vi.waitFor(() => expect(container.querySelector('a[href*="/vote/"]')).toBeTruthy())
+  expect(container.querySelector('.floor-ticker, .ft-track')).toBeNull()
+  expect(services.getRecentFloorVotes).not.toHaveBeenCalled()
   expect(services.getPartyBreaks).not.toHaveBeenCalled()
 })

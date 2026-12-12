@@ -1,0 +1,22 @@
+// Election snapshot, December 11, 2026. See transition.js for sources. District 0 means at-large.
+export const senateRows = [
+  ["AK", "Mary Peltola", "D", "Dan Sullivan", "Served in the U.S. House for Alaska."],
+  ["AL", "Barry Moore", "R", "Tommy Tuberville", "Represented Alabama’s 1st District in the House."],
+  ["IA", "Josh Turek", "D", "Joni Ernst", "Served in the Iowa House and competed in wheelchair basketball at the Paralympics."],
+  ["IL", "Juliana Stratton", "D", "Dick Durbin", "Served as lieutenant governor of Illinois."],
+  ["KS", "Adam Hamilton", "D", "Roger Marshall", "Worked as a Methodist pastor in Kansas."],
+  ["KY", "Andy Barr", "R", "Mitch McConnell", "Represented Kentucky’s 6th District in the House."],
+  ["LA", "Julia Letlow", "R", "Bill Cassidy", "Represented Louisiana’s 5th District in the House."],
+  ["ME", "Troy Jackson", "D", "Susan Collins", "Served as president of the Maine Senate."],
+  ["MI", "Abdul El-Sayed", "D", "Gary Peters", "Worked as an epidemiologist and led the Detroit Health Department."],
+  ["MN", "Peggy Flanagan", "D", "Tina Smith", "Served as lieutenant governor of Minnesota."],
+  ["MS", "Scott Colom", "D", "Cindy Hyde-Smith", "Served as a district attorney in Mississippi."],
+  ["MT", "Kurt Alme", "R", "Steve Daines", "Served as U.S. attorney for Montana."],
+  ["NC", "Roy Cooper", "D", "Thom Tillis", "Served as governor of North Carolina."],
+  ["NH", "Chris Pappas", "D", "Jeanne Shaheen", "Represented New Hampshire’s 1st District in the House."],
+  ["OH", "Sherrod Brown", "D", "Jon Husted", "Previously represented Ohio in both the U.S. House and Senate."],
+  ["OK", "Kevin Hern", "R", "Alan Armstrong", "Moved from the House to the Senate on November 30, 2026."],
+  ["SC", "Annie Andrews", "D", "Lindsey Graham", "Worked as a pediatrician in South Carolina."],
+  ["TX", "James Talarico", "D", "John Cornyn", "Taught middle school and served in the Texas House."],
+  ["WY", "Harriet Hageman", "R", "Cynthia Lummis", "Represented Wyoming in the U.S. House."],
+]

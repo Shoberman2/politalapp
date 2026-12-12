@@ -10,6 +10,7 @@
 //   jsonLd    extra schema.org blocks beside the page's WebPage block
 // Only what the visible page says goes in here. Nothing is added for search.
 
+import { groups, detail, sources } from '../../src/data/transition.js'
 import { escapeHtml } from './renderPage.js'
 import { SITE_ORIGIN as SITE } from './site.js'
 import { STATIC_TEXT } from './staticText.generated.js'
@@ -213,7 +214,35 @@ ${s.url ? `<p>${extLink(s.url, s.linkLabel || s.url)}</p>` : ''}
   return { html, markdown, jsonLd: [] }
 }
 
+function transition() {
+  const html = []
+  const markdown = []
+  for (const { title, note, rows } of groups) {
+    html.push('<h2>' + escapeHtml(title) + '</h2>')
+    markdown.push('## ' + title)
+    if (note) {
+      html.push('<p>' + escapeHtml(note) + '</p>')
+      markdown.push(note)
+    }
+    html.push('<ul>')
+    for (const row of rows) {
+      const label = row.name + ' · ' + detail(row)
+      html.push('<li>' + escapeHtml(label) + '</li>')
+      markdown.push('- ' + label)
+    }
+    html.push('</ul>')
+  }
+  html.push('<h2>Sources</h2>')
+  markdown.push('## Sources')
+  for (const [name, url] of sources) {
+    html.push('<a href="' + escapeHtml(url) + '">' + escapeHtml(name) + '</a>')
+    markdown.push('- ' + name + ': ' + url)
+  }
+  return { html: html.join('\n'), markdown, jsonLd: [] }
+}
+
 const BUILDERS = {
+  '/incoming-congress': transition,
   '/government': government,
   '/glossary': glossary,
   '/data-sources': dataSources,

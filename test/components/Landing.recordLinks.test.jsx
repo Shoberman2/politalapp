@@ -61,14 +61,27 @@ it('opens account creation without putting a ZIP in the URL', () => {
       <Route path="/auth" element={<LookupHandoff />} />
     </Routes></MemoryRouter></HelmetProvider>,
   )
-  const input = document.getElementById('zipInput-hero')
-  fireEvent.change(input, { target: { value: '05401' } })
-  fireEvent.submit(input.closest('form'))
-  expect(screen.getByRole('status').textContent).toBe('/auth?mode=signup&next=%2Ffind-my-representative%3Fresume%3Dzip')
+  expect(screen.queryByLabelText('ZIP code')).toBeNull()
+  fireEvent.click(document.querySelector('.hero .lookup-action'))
+  expect(screen.getByRole('status').textContent).toBe('/auth?mode=signup&next=%2Ffind-my-representative')
   expect(services.findMembersForDistrict).not.toHaveBeenCalled()
 })
 
 describe('Account lookup: record links', () => {
+  it('retries the same ZIP after a roster error without storing it', async () => {
+    services.getDistrictFromAddress.mockResolvedValue({ state: 'VT' })
+    services.findMembersForDistrict.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(senators)
+    render(<HelmetProvider><MemoryRouter><GuestRepresentativeLookup /></MemoryRouter></HelmetProvider>)
+    const input = screen.getByLabelText('ZIP code')
+    fireEvent.change(input, { target: { value: '05401' } })
+    fireEvent.submit(input.form)
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    fireEvent.submit(input.form)
+    expect(await screen.findByRole('list')).toBeTruthy()
+    expect(services.findMembersForDistrict).toHaveBeenCalledTimes(2)
+    expect(sessionStorage.getItem('bw-pending-zip')).toBeNull()
+  })
+
   it('shows the at-large representative and both senators', async () => {
     services.getDistrictFromAddress.mockResolvedValue({ state: 'VT', district: '0' })
     services.findMembersForDistrict.mockResolvedValue([{ bioguideId: 'B001318', name: 'Balint, Becca', chamber: 'house' }, ...senators])

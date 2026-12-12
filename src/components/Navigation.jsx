@@ -4,7 +4,7 @@ import AccountSheet from './AccountSheet'
 import { useAuth } from '../context/AuthContext'
 import { BRAND } from '../config/brand'
 import { DEFAULT_SIGNED_IN_PATH } from '../config/access'
-import { CTA_LABEL, REPRESENTATIVES_SIGNUP_HREF } from '../config/cta'
+import { CTA_LABEL, lookupHref } from '../config/cta'
 import '../styles/Navigation.css'
 
 const NAV_LINKS = [
@@ -32,9 +32,9 @@ function signInHref(location) {
   return `/auth?next=${encodeURIComponent(`${location.pathname}${location.search}${location.hash || ''}`)}`
 }
 
-function ctaHref(location) {
+function ctaHref(location, user) {
   const next = authNext(location)
-  return next ? `/auth?mode=signup&next=${encodeURIComponent(next)}` : REPRESENTATIVES_SIGNUP_HREF
+  return next && !user ? `/auth?mode=signup&next=${encodeURIComponent(next)}` : lookupHref(user, location.search)
 }
 
 function Navigation() {
@@ -83,7 +83,7 @@ function Navigation() {
     try { await signOut() } catch { /* the session is cleared either way */ }
   }
 
-  const cta = { to: user ? DEFAULT_SIGNED_IN_PATH : ctaHref(location), label: CTA_LABEL }
+  const cta = { to: ctaHref(location, user), label: CTA_LABEL }
 
   const openAccount = () => {
     setMenuOpen(false)

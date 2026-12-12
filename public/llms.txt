@@ -14,6 +14,7 @@
 - Every member of Congress: https://www.ballotwatch.io/members
 - A member's record in 60 seconds: https://www.ballotwatch.io/politician/{bioguide_id}-{name-slug}/record (example: https://www.ballotwatch.io/politician/P000197-nancy-pelosi/record)
 - A roll call (how every member voted): https://www.ballotwatch.io/vote/{congress}/{house|senate}/{session}/{roll} (example: https://www.ballotwatch.io/vote/119/house/2/295)
+- Incoming and departing members of the 120th Congress (2026 election snapshot): https://www.ballotwatch.io/incoming-congress
 - How it works: https://www.ballotwatch.io/how-it-works
 - Glossary (what congressional terms like roll call, cloture and cosponsor mean, in plain English): https://www.ballotwatch.io/glossary
 - How the government works (the President, the 15 executive departments, who runs each and what it does, with sources): https://www.ballotwatch.io/government

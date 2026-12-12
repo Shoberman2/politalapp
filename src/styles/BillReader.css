@@ -1,28 +1,14 @@
-.bill-reader {
-  max-width: 840px;
-  margin: 32px auto 0;
-  text-align: left;
-  padding: clamp(20px, 4vw, 52px);
-  background: var(--surface-dim);
-  border-radius: var(--r-sheet);
+.bill-figure {
+  display: block;
+  margin: 0 auto;
+  max-width: 720px;
+  overflow: hidden;
+  border-radius: 12px;
+  box-shadow: var(--shadow);
 }
-.bill-switch { display: flex; flex-wrap: wrap; gap: 0 clamp(12px, 2vw, 24px); margin-bottom: 18px; }
-.bill-switch button {
-  color: var(--ink-2);
-  background: transparent;
-  font: 600 16px var(--sans);
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  cursor: pointer;
-}
-.bill-switch button[aria-pressed=true] { color: var(--accent); text-decoration: underline; text-underline-offset: 7px; }
-.bill-window { overflow: hidden; touch-action: pan-y pinch-zoom; }
-.bill-track { display: flex; transition: transform 230ms ease; }
-.bill-track > div { flex: 0 0 100%; min-width: 0; }
-.bill-reader .bill-track h3 { font-size: 24px; line-height: 1.2; letter-spacing: -0.035em; margin: 0; }
-.bill-reader .bill-track p { font-size: clamp(18px, 2vw, 21px); margin: 14px 0 0; color: var(--ink-2); line-height: 1.45; }
-.bill-reader a.btn-text { display: inline-flex; margin-top: 16px; align-items: center; min-height: 44px; color: var(--accent); }
-@media (prefers-reduced-motion: reduce) {
-  .bill-track { transition: none; }
+.bill-figure img { display: block; width: 100%; height: auto; aspect-ratio: 640 / 282; }
+.bill-figure:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+@media (max-width: 600px) {
+  .bill-figure { max-width: 420px; }
+  .bill-figure img { aspect-ratio: 350 / 354; }
 }

@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { cleanup, render } from '@testing-library/react'
 import { HelmetProvider } from 'react-helmet-async'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
@@ -48,7 +48,8 @@ describe('site-wide footer', () => {
       expect(hrefs).toContain(href)
     }
     expect(footers[0].textContent).toMatch(/Not affiliated with the U\.S\. Congress/)
-    expect(footers[0].textContent).toContain('© 2026')
+    expect(footers[0].textContent).toContain('© ' + new Date().getFullYear() + ' SparkTech Studios')
+    expect(footers[0].textContent).not.toMatch(/By SparkTech Studios|Source data terms vary|Code MIT licensed/)
     expect(footers[0].textContent).toContain(BRAND.name)
     expect(footers[0].textContent).not.toMatch(/From the Desk/i)
 
@@ -130,16 +131,14 @@ describe('information pages', () => {
     }
   })
 
-  it('lets readers move from the bill summary to its effects and outcome', () => {
+  it('follows a real bill through the article and links to its original text and vote', () => {
     const { container } = renderAt('/how-it-works', <HowItWorksPage />)
-    const buttons = container.querySelectorAll('.bill-switch button')
-    expect(buttons).toHaveLength(3)
-    for (const button of buttons) {
-      fireEvent.click(button)
-      expect(button.getAttribute('aria-pressed')).toBe('true')
-      expect(container.querySelectorAll('.bill-track [aria-hidden="false"]')).toHaveLength(1)
-    }
-    expect(container.querySelector('.bill-track [aria-hidden="false"]').textContent).toContain('Signed Into Law')
+    const article = container.querySelector('article')
+    expect(article.textContent).toContain('striking paragraph (5)')
+    expect(article.querySelector('.bill-figure img').getAttribute('alt')).toContain('Social Security')
+    expect(article.querySelector('.bill-figure').href).toContain('BILLS-118hr82enr.pdf')
+    expect(article.querySelector('a[href="https://clerk.house.gov/Votes/2024456"]')).toBeTruthy()
+    expect(article.querySelector('.bill-switch,.bill-track')).toBeNull()
     expect(container.querySelector('a[href="/data-sources"]')).not.toBeNull()
     expect(container.querySelector('a[href="/offices"]')).toBeNull()
   })

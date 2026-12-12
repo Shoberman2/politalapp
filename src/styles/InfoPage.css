@@ -251,20 +251,19 @@
   .info-page .gl-entry { grid-template-columns: minmax(0, 1fr); }
 }
 
-.how-page .how-reader { margin: 0 auto; padding: 0 20px; text-align: center; }
-.how-page .how-reader > a { margin-top: 18px; }
-.how-page .how-vote {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: center;
-  gap: clamp(28px, 6vw, 80px);
-  max-width: var(--maxw);
-  margin: auto;
-  padding: var(--section-y) 24px calc(var(--section-y) / 2);
+/* One reading column with the bill excerpt in the text. */
+.how-article {
+  max-width: 740px;
+  margin: 0 auto;
+  padding: clamp(36px, 5vw, 68px) 20px 0;
 }
-.how-page .how-vote img { width: 100%; border-radius: var(--r-card); }
-.how-page .how-vote h2 { text-align: left; margin: 0; }
-.how-page .how-vote p { margin: 18px 0; }
-@media (max-width: 760px) {
-  .how-page .how-vote { grid-template-columns: 1fr; padding-inline: 20px; }
-}
+.how-article .ip-hero { margin-bottom: 30px; text-align: center; }
+.how-article .ip-lede { margin-top: 16px; text-wrap: balance; }
+.how-article h2 { margin: 36px 0 12px; font-size: clamp(25px, 3vw, 32px); }
+.how-article p { font-size: clamp(17px, 1.6vw, 19px); line-height: 1.62; }
+.how-article .bill-figure { margin-block: 24px; }
+
+.data-sources-page { --section-y: clamp(40px, 5vw, 64px); }
+.data-sources-page .ip-hero .ip-inner { padding-top: clamp(36px, 5vw, 64px); }
+.data-sources-page .ip-sources { gap: 24px; }
+.data-sources-page .ip-sources > li { gap: 6px 24px; }

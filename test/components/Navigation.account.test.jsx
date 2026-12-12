@@ -48,7 +48,7 @@ describe('Navigation', () => {
       expect(a.getAttribute('href')).toBe(`/auth?next=${encodeURIComponent('/vote/119/house/2/295?x=1')}`)
     })
     expect(cta(container).textContent).toBe('Find my reps')
-    expect(cta(container).getAttribute('href')).toBe('/auth?mode=signup&next=%2Fmy-representative')
+    expect(cta(container).getAttribute('href')).toBe('/auth?mode=signup&next=%2Ffind-my-representative')
   })
 
   it('on /auth itself, Sign in and the CTA keep the current ?next=', () => {
@@ -58,7 +58,7 @@ describe('Navigation', () => {
     cleanup()
     const plain = renderAt('/auth').container
     accountLinks(plain).forEach((a) => expect(a.getAttribute('href')).toBe('/auth'))
-    expect(cta(plain).getAttribute('href')).toBe('/auth?mode=signup&next=%2Fmy-representative')
+    expect(cta(plain).getAttribute('href')).toBe('/auth?mode=signup&next=%2Ffind-my-representative')
   })
 
   it('keeps the invite as the signup return path', () => {
@@ -75,7 +75,7 @@ describe('Navigation', () => {
     expect(links).toHaveLength(2)
     links.forEach((b) => expect(b.textContent).toBe('Account'))
     expect(cta(container).textContent).toBe('Find my reps')
-    expect(cta(container).getAttribute('href')).toBe('/my-representative')
+    expect(cta(container).getAttribute('href')).toBe('/find-my-representative')
     expect(queryByRole('dialog')).toBeNull()
 
     fireEvent.click(container.querySelector('button.nav-account'))
